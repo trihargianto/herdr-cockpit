@@ -5,7 +5,7 @@ pipeline just failed. Which one do you look at first?
 
 Herdr Cockpit is a layout for the [Herdr](https://herdr.dev) desktop app that answers that. It turns
 Herdr into a cockpit for agent work: a sidebar with your spaces and agents, a Home panel that says what
-needs you now, alerts for merge requests and pipelines, and side panes for tasks, messages, MRs, ports,
+needs you now, merge request and pipeline status, and side panes for tasks, messages, MRs, ports,
 usage and diff review.
 
 ![The Cockpit layout](layouts/cockpit.svg)
@@ -87,14 +87,10 @@ and a footer lists its keys; `?` shows them all. The shared rules live in `nav.j
 
 ### Alerts
 
-The tab bar polls GitLab every 3 minutes, also while Herdr is in the background, and tells you when one
-of your pipelines fails or passes, an MR of yours is approved or gets comments, or someone asks for your
-review. In Herdr it is a toast (click it for the MRs pane); with the window in the background it is also
-a macOS notification, and a failed pipeline plays Herdr's "needs you" sound. Install `terminal-notifier`
-so that clicking the macOS notification opens Herdr: without it the notification is posted by
-`osascript`, and macOS opens Script Editor on click. The first poll after a
-start only sets the baseline, so nothing old is announced. Quiet mode (`Ctrl+Space q` or the bell on Home)
-keeps only the Dock badge. Agents that need you are left to Herdr's own alerts.
+The tab bar polls GitLab every 5 minutes (Settings › Refresh changes it), also while Herdr is in the
+background, so the Dock badge stays current: the agents that need you plus your failed pipelines. MR and
+pipeline changes don't post toasts or macOS notifications; Home, the MRs pane and the status bar's
+failed-pipeline chip show them. Agents that need you are left to Herdr's own alerts.
 
 ### Keys
 
@@ -148,8 +144,7 @@ Here's what you need before `dev.py` will run:
 
 | Tool | Gives you | Install |
 | --- | --- | --- |
-| `glab`, signed in | The **MRs** pane, MR and pipeline alerts, merged MRs on Home | `brew install glab`, then `glab auth login` |
-| `terminal-notifier` | macOS notifications that open Herdr when clicked | `brew install terminal-notifier` |
+| `glab`, signed in | The **MRs** pane, failed pipelines on the Dock badge, merged MRs on Home | `brew install glab`, then `glab auth login` |
 | `hunk` | The **Review** pane | [hunk.dev](https://www.hunk.dev/) |
 | `nvim` | The **Neovim** button and the Edit tab of a new project | `brew install neovim` |
 | `claude` (Claude Code) | The Agent tab of a new project, limits in **Monitoring** and the status bar | [claude.com/claude-code](https://claude.com/claude-code) |
@@ -214,7 +209,7 @@ Press `Ctrl-C` to stop watching: the layout stays installed. To publish once and
 
 - Open **Home** with `Cmd+Shift+H`: what needs you now.
 - Press `Ctrl+Space` then `?` for every shortcut.
-- If you use GitLab, MRs show up on the next poll (every 3 minutes), or at once with `r` in the MRs pane.
+- If you use GitLab, MRs show up on the next poll (every 5 minutes), or at once with `r` in the MRs pane.
 
 ## Configure
 
@@ -255,7 +250,7 @@ runs the rest, in `mods/cockpit-tabs/feed.js`, and shares what it finds with the
 
 | What | How often |
 | --- | --- |
-| Merge requests (`glab`, at most 4 at once) | every 3 minutes, also in the background for alerts; every 2 minutes while the MRs pane is shown |
+| Merge requests (`glab`, at most 4 at once) | every 5 minutes (Settings › Refresh), also in the background for the Dock badge; every 2 minutes while the MRs pane is shown |
 | Claude and Codex limits (`hc read`) | every minute |
 | Crontab | every 5 minutes |
 | `herdr-app status` | every minute |
@@ -327,7 +322,6 @@ and Tasks. Edit one copy, copy it to the others; a test fails if they differ.
 | `Not published: ... check ...` | A mod failed `herdr-app check`. The error names the line. The last good version keeps running. |
 | A pane says "This view could not be re-rendered" | Run `herdr-app status` for the error, then fix and save. |
 | MRs says `glab` isn't installed or signed in | `brew install glab`, then `glab auth login`. |
-| Clicking a macOS notification opens Script Editor | `brew install terminal-notifier`. |
 | Jira keys aren't links | Set `jiraUrl` in `config.json` and restart `dev.py` (it publishes `config.json` at start and on save). |
 | Monitoring shows no limits | Claude Code's status line must print `Context … Usage … Weekly …`. |
 | Spaces keeps asking about a machine | `herdr-app status` lists unreachable machines; remove or fold the ones you no longer use. |
@@ -356,8 +350,8 @@ unless you delete that folder too.
 The whole layout is this repository, plus your `config.json`. Your tasks live outside it, in
 `~/.config/herdr-app/cockpit-tasks/`, so copy that folder separately if you want them kept.
 
-**Takeaway:** clone, copy `config.json`, run `python3 dev.py`. Add `glab` and `terminal-notifier` when
-you want MRs and alerts.
+**Takeaway:** clone, copy `config.json`, run `python3 dev.py`. Add `glab` when
+you want MRs and pipelines.
 
 ## Credits and licence
 
