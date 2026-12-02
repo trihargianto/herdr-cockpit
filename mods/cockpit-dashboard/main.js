@@ -73,7 +73,6 @@ export default class Dashboard extends View {
     // looking at a finished agent is not the agent doing anything.
     this.changed = load("changed", {});
     this.hovered = null;
-    this.widths = new Map(); // agent address -> its working card's width, for the edge light
     // Keyboard (vim keys, nav.js): j/k over the agents as listed. The terminal is to the right.
     this.nav = new Nav(cx, { leave: "right" });
     this.nav.watch(cx);
@@ -140,7 +139,7 @@ export default class Dashboard extends View {
 
   // Status at a glance: spinner working, ! needs you, dot done, ring idle.
   mark(t, status, size = 12) {
-    if (status === "working") return svg(`${ICONS}/spinner.svg`).size(size).flex_none().text_color(t.working).spin(900);
+    if (status === "working") return div().size(size).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(t.working));
     if (status === "blocked") return div().size(size + 2).flex_none().rounded(4).bg(t.blocked + "26").text_size(10).font_bold()
       .text_color(t.blocked).flex().items_center().justify_center().child("!");
     const box = h_flex().size(size).flex_none().items_center().justify_center();
@@ -157,37 +156,20 @@ export default class Dashboard extends View {
       .bg(t.surface).border(1).border_color(t.border)
       // Working: the glyph bobs gently in its tile (native loop on `top`, no render runs for it).
       .child(div().relative().when(quiet, (el) => el.opacity(0.55))
-        .when(a.status === "working", (el) => el.loop("top", { from: 1.5, to: -1.5, period: 900, easing: "ease-in-out" }))
         .child(icon(a.program, 17, quiet ? t.muted : t.foreground)))
       .when(Boolean(dot), (el) => el.child(div().absolute().bottom(-3).right(-3).size(11).rounded(6)
         .border(2).border_color(t.chrome).bg(dot)))
-      // Idle: z's drift up off the tile's corner, a letter at a time (native `frames`, no render).
+      // Idle: a still "zz". Native `frames`/`loop` animations repaint the whole window every frame.
       .when(a.status === "idle", (el) => el.child(div().absolute().top(-11).left(15).text_size(8.5).font_bold()
-        .text_color(t.dim).frames(["z", "zZ", "zZZ", "zZZ", ""], 650)));
+        .text_color(t.dim).child("zz")));
   }
 
-  // A working agent's card: a light travels around its edge. beam.svg is a fan of light, bright at
-  // its leading edge and fading behind it, turned natively (spin): no render runs for it.
-  // A spinning svg is drawn on top of everything, so the card can't cover it; but it is clipped to
-  // its parent. So four thin strips along the edges each clip their own copy, centred on the card:
-  // they start in the same frame and turn as one. The strips stop short of the rounded corners,
-  // which GPUI would clip square. The card's width comes from on_size_change (the light waits one
-  // frame for it).
+  // A working agent's card: a static accent rim. A spinning svg repaints the whole window every
+  // frame, so nothing here animates.
   beam(t, a, card) {
-    const H = CARD_H + 4, W = this.widths.get(a.address), R = 8, E = 2;
-    const light = (top, left) => div().absolute().top(top).left(left).w(W).h(H).flex().items_center().justify_center()
-      .child(svg("mods/cockpit-dashboard/beam.svg").size(720).flex_none().text_color(t.working).spin(3200));
-    const strip = (el, top, left) => el.absolute().overflow_hidden().child(light(top, left));
-    return div().id(`agent-glow-${a.address}`).relative().w_full().flex_none().h(H).my(2).rounded(R).bg(t.working + "40")
-      .on_size_change((size, cx) => {
-        if (this.widths.get(a.address) !== size.width) { this.widths.set(a.address, size.width); cx.notify(); }
-      })
-      .child(div().absolute().top(E).left(E).right(E).bottom(E).rounded(R - E).bg(t.chrome).child(card))
-      .when(Boolean(W), (el) => el
-        .child(strip(div().top(0).left(R).right(R).h(E), 0, -R))
-        .child(strip(div().bottom(0).left(R).right(R).h(E), -(H - E), -R))
-        .child(strip(div().left(0).top(R).bottom(R).w(E), -R, 0))
-        .child(strip(div().right(0).top(R).bottom(R).w(E), -R, -(W - E))));
+    const H = CARD_H + 4, R = 8, E = 2;
+    return div().id(`agent-glow-${a.address}`).relative().w_full().flex_none().h(H).my(2).rounded(R).bg(t.working + "66")
+      .child(div().absolute().top(E).left(E).right(E).bottom(E).rounded(R - E).bg(t.chrome).child(card));
   }
 
   iconButton(t, id, path, label, action) {

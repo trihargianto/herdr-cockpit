@@ -1,12 +1,11 @@
-// Leader: a vim-style which-key popup. Ctrl+B opens it; the next key runs a command (or opens a group),
-// `?` lists every shortcut. Pressing Ctrl+B again sends a real Ctrl+B to the terminal (tmux's send-prefix),
-// so Neovim's page-back and the shell's cursor-left stay one extra keypress away.
+// Leader: a vim-style which-key popup. Ctrl+Space opens it; the next key runs a command (or opens a group),
+// `?` lists every shortcut.
 // Esc closes, Backspace goes up a group. Nothing here animates: it is opened dozens of times a day.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import * as fs from "fs/promises";
-import { run, hc, focused, appHome, theme, settings, closeOverlay, props, nextCommand } from "herdr";
+import { run, appHome, theme, settings, closeOverlay, props, shared } from "herdr";
 
 const go = (direction) => [["pane.go", { direction }]];
 const swap = (direction) => [["pane.swap", { direction }]];
@@ -15,6 +14,13 @@ const panel = (child) => [[`cockpit-tabs.key-${child}`]];
 // Through the tab bar, which is always on screen (a hidden panel can't take commands).
 const tabs = (command) => [[`cockpit-tabs.${command}`]];
 const nth = (cmd) => Array.from({ length: 9 }, (_, i) => ({ key: String(i + 1), label: `Go to ${i + 1}`, run: [[cmd, { index: i + 1 }]] }));
+
+// A panel key whose panel is off in Settings drops out of the tree and the shortcut list.
+const PANEL_KEY = /^cockpit-tabs\.(?:key-|lower-)(\w+)$/;
+const visible = (items) => {
+  const off = shared("cockpit.prefs")?.off ?? [];
+  return items.filter((i) => { const m = !i.items && PANEL_KEY.exec(i.run?.[0]?.[0] ?? ""); return !(m && off.includes(m[1])); });
+};
 
 // The leader tree. A group has `items`; anything else has `run`, a list of [command, args].
 const TREE = [
@@ -73,6 +79,7 @@ const TREE = [
     { key: "o", label: "Ports below", run: tabs("lower-ports") },
     { key: "m", label: "Monitoring below", run: tabs("lower-usage") },
   ] },
+  { key: ",", label: "Cockpit settings", run: [["cockpit-tabs.settings"]] },
   { key: "g", label: "Go", items: [
     { key: "n", label: "Agent that needs you", run: tabs("go-blocked") },
     { key: "d", label: "Last finished agent", run: tabs("go-done") },
@@ -99,14 +106,14 @@ const TREE = [
 // The list is as tall as the biggest level (two columns of 30px rows), the same at every level so the
 // popup doesn't jump as you go into a group. It used to be a fixed 300px, which hid the last keys.
 function listHeight(items = TREE) {
-  const shown = items;
+  const shown = visible(items);
   return Math.max(Math.ceil(shown.length / 2) * 30, ...shown.filter((i) => i.items).map((i) => listHeight(i.items)));
 }
 
 // Every leader chord, flat, for the help list: ["t", "n"] with its label.
 function chords(items = TREE, prefix = [], group = "") {
   const out = [];
-  for (const it of items) {
+  for (const it of visible(items)) {
     if (it.items) out.push(...chords(it.items, [...prefix, it.key], it.label));
     else if (!it.help) out.push({ keys: [...prefix, it.key], label: it.label, group: group || "Leader" });
   }
@@ -123,7 +130,7 @@ const ABOUT = {
   "tab.new": "New tab", "tab.close": "Close tab", "tab.next": "Next tab", "tab.prev": "Previous tab", "tab.select": "Go to tab", "tab.rename": "Rename tab",
   "space.new": "New space", "space.next": "Next space", "space.prev": "Previous space", "space.select": "Go to space", "space.rename": "Rename space", "space.close": "Close space",
   "agent.next": "Next agent", "agent.prev": "Previous agent", "layout.switch": "Switch layout", "layout.toggle": "Toggle", "layout.select": "Show panel", "layout.show": "Show", "layout.hide": "Hide",
-  "mod.open": "Open", "cockpit-leader.pass": "Send Ctrl+B to the terminal", "mod.open:cockpit-picker": "Quick switcher", "mod.open:cockpit-leader": "Leader keys",
+  "mod.open": "Open", "mod.open:cockpit-picker": "Quick switcher", "mod.open:cockpit-leader": "Leader keys",
   "cockpit-tabs.sidebar": "Sidebar: rail or full", "cockpit-tabs.center": "Centered layout", "cockpit-tabs.key-review": "Review panel", "cockpit-tabs.annotate": "Annotate selection", "cockpit-tabs.review-last": "Review last reply in Plannotator", "cockpit-tabs.review-folder": "Review docs in Plannotator", "cockpit-tabs.key-annotate": "Annotations panel", "cockpit-tabs.key-home": "Home panel", "cockpit-tabs.key-inbox": "Inbox panel", "cockpit-tabs.go-blocked": "Go to the agent that needs you", "terminal.select_all": "Select all", "terminal.search": "Find in terminal", "terminal.copy": "Copy", "terminal.paste": "Paste", "terminal.paste_image": "Paste image", "terminal.scroll": "Scroll",
   "window.minimize": "Minimize", "window.maximize": "Maximize",
 };
@@ -161,7 +168,6 @@ export default class Leader extends View {
     this.path = Array.isArray(given.path) ? given.path : []; // the group keys pressed so far
     this.keys = null; // the live keys.json, read when help opens
     this.filter = "";
-    this.terminal = focused()?.terminal ?? null; // where a doubled Ctrl+B goes
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Filter shortcuts…" });
     this.input.on("change", (_e, cx) => { this.filter = this.input.value().toLowerCase(); cx.notify(); });
@@ -176,13 +182,6 @@ export default class Leader extends View {
     });
     if (this.mode === "help") this.loadHelp(cx);
     else this.catcher.focus();
-    // Ctrl+B pressed again arrives as a command when the keymap routes it here.
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const c = await nextCommand();
-        if (c === "pass") this.pass();
-      }
-    });
   }
 
   close() {
@@ -194,12 +193,6 @@ export default class Leader extends View {
   exec(steps) {
     this.close();
     Promise.resolve().then(() => { for (const [name, args] of steps) run(name, args); });
-  }
-
-  pass() {
-    this.close();
-    const terminal = this.terminal;
-    if (terminal) Promise.resolve().then(() => hc(["keys", terminal, "ctrl+b"])).catch(() => {});
   }
 
   // Moves through the chord in place: one popup for the whole chord keeps the keyboard. (Closing a popup
@@ -231,14 +224,13 @@ export default class Leader extends View {
   level() {
     let items = TREE;
     for (const k of this.path) items = items.find((i) => i.key === k)?.items ?? items;
-    return items;
+    return visible(items);
   }
 
   press(e, cx) {
     const mod = e.modifiers;
     const k = e.key;
     if (k === "escape") return this.close();
-    if (mod.control && k === "b") return this.pass();
     if (this.mode === "help") return false; // the filter field takes the typing
     if (k === "backspace") {
       if (this.path.length) this.enter(this.path.slice(0, -1), cx);
@@ -265,7 +257,7 @@ export default class Leader extends View {
 
   renderLeader(t) {
     const items = this.level();
-    const crumbs = ["Ctrl+B", ...this.path];
+    const crumbs = ["Ctrl+Space", ...this.path];
     const col = (it) => h_flex().id(`lead-${it.key}`).w("50%").min_w(0).h(30).px(6).gap(10).items_center()
       .child(this.cap(t, it.key, false))
       .child(div().flex_1().min_w(0).truncate().text_color(it.items ? t.accent : t.foreground).child(it.label))
@@ -276,8 +268,7 @@ export default class Leader extends View {
         .child(div().flex_1())
         .child(div().text_size(11).text_color(t.dim).child(this.path.length ? "⌫ back · Esc close" : "Esc close")))
       .child(v_flex().id("lead-list").h(listHeight()).flex_none().overflow_y_scrollbar()
-        .child(h_flex().flex_wrap().w_full().children(items.map(col))))
-      .child(div().text_size(11).text_color(t.dim).child("Ctrl+B again sends Ctrl+B to the terminal"));
+        .child(h_flex().flex_wrap().w_full().children(items.map(col))));
   }
 
   renderHelp(t) {
@@ -296,7 +287,7 @@ export default class Leader extends View {
     }
     const flat = byGroup.get("Leader") ?? [];
     byGroup.delete("Leader");
-    add("Leader · Ctrl+B, then", flat);
+    add("Leader · Ctrl+Space, then", flat);
     for (const [g, rows] of byGroup) add(`Leader · ${g}`, rows);
     // A global key the Cockpit layout binds again is shadowed here: list only the one that runs.
     const cockpit = this.keys?.["layout:cockpit"] ?? {};
@@ -304,7 +295,7 @@ export default class Leader extends View {
       const rows = Object.entries(map).filter(([k]) => section !== "global" || !(k in cockpit));
       add(sectionName(section), rows.map(([k, a]) => ({ keys: prettyKey(k), label: about(a) })));
     }
-    // Inside a panel or the sidebar once it has the keyboard (Ctrl+B p …, Cmd+I, or Ctrl+B h/l from a pane).
+    // Inside a panel or the sidebar once it has the keyboard (Ctrl+Space p …, Cmd+I, or Ctrl+Space h/l from a pane).
     add("In a panel or the sidebar", PANEL_KEYS.map(([keys, label]) => ({ keys, label })));
     return v_flex().flex_none().gap(10)
       .child(h_flex().h(36).flex_none().px(10).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)

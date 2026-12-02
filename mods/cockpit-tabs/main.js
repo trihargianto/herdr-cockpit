@@ -20,11 +20,13 @@ function find(node, id) {
 const LOWER = new Set(["home", "inbox", "mrs", "ports", "usage"]);
 // The mod behind each panel, for handing it the keyboard ("cockpit-inbox.focus").
 const MODS = { annotate: "cockpit-annotate", home: "cockpit-home", projects: "cockpit-projects", talk: "cockpit-talk", automations: "cockpit-automations", review: "cockpit-review", usage: "cockpit-usage", ports: "cockpit-ports", tasks: "cockpit-tasks", inbox: "cockpit-inbox", mrs: "cockpit-mrs" };
+// Panels turned off in Settings (shared "cockpit.prefs"): out of the bar, the menus and the keys.
+const offPanels = () => { const o = shared("cockpit.prefs")?.off; return Array.isArray(o) ? o : []; };
 const NAMES = { annotate: "Annotations", home: "Home", projects: "Projects", talk: "Agent talk", automations: "Automations", review: "Review", usage: "Monitoring", ports: "Ports", tasks: "Tasks", inbox: "Inbox", mrs: "Merge requests" };
 
 export default class Tabs extends View {
   // A new tab running Neovim, in the repository root of the focused pane (else its folder). The tab bar's
-  // Neovim button and the leader's Ctrl+B n both come here, so they always agree.
+  // Neovim button and the leader's Ctrl+Space n both come here, so they always agree.
   openNeovim(cx) {
     const f = focused();
     // The folder the pane reports as you move around. The terminal list's folder is only where
@@ -94,6 +96,8 @@ export default class Tabs extends View {
     // From the keyboard: open and take the keyboard, or close when it's already open.
     else if (c.startsWith("key-")) this.keyPanel(c.slice(4), cx);
     else if (c === "sidebar") this.toggleRail();
+    else if (c === "settings") run("mod.open", { name: "cockpit-settings" });
+    else if (c === "prefs-changed") this.settle();
     // `q` in a panel: close it (or just the lower half) and give the keyboard back to the pane.
     else if (c === "close-panel" || c === "close-lower") {
       run("layout.hide", { id: c === "close-panel" ? "panel" : "panel-lower" });
@@ -132,7 +136,7 @@ export default class Tabs extends View {
     const selection = f.selection ?? terminals().find((x) => x.address === address)?.selection;
     if (!selection) {
       const quote = clip(cx.read_from_clipboard());
-      if (!quote) { notify({ title: "Nothing selected", body: "Select text (hold Shift in Claude Code or Neovim) or copy it, then press Ctrl+B A.", level: "info", timeout: 4000 }); return; }
+      if (!quote) { notify({ title: "Nothing selected", body: "Select text (hold Shift in Claude Code or Neovim) or copy it, then press Ctrl+Space A.", level: "info", timeout: 4000 }); return; }
       openOverlay({ mod: "cockpit-annotate", kind: "dialog", width: 540, height: dialogHeight(quote), props: { mode: "new", from: "clipboard", quote, source: this.annotationSource(address) } });
       return;
     }
@@ -385,6 +389,7 @@ export default class Tabs extends View {
 
   // Opens a panel in the upper half (a toggle when it's already the one shown and `toggle` is set).
   showPanel(id, toggle = false) {
+    if (offPanels().includes(id)) { notify({ title: `${NAMES[id] ?? id} is off`, body: "Turn it on in Settings (Ctrl+Space ,).", level: "info", timeout: 3000 }); return; }
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
     if (toggle && panel && !panel.hidden && body?.active === id) { run("layout.hide", { id: "panel" }); return; }
     run("layout.select", { stack: "panel-body", child: id });
@@ -399,6 +404,16 @@ export default class Tabs extends View {
     if (MODS[id]) for (const ms of [120, 400]) cx.timer.after(ms, () => run(`${MODS[id]}.focus`));
   }
 
+  // After Settings changed: a panel that was just turned off gives way to the first one still on, in both halves.
+  settle() {
+    const off = offPanels(), root = layout();
+    const body = find(root, "panel-body"), lower = find(root, "panel-lower");
+    const first = Object.keys(NAMES).find((id) => !off.includes(id));
+    if (body && off.includes(body.active) && first) run("layout.select", { stack: "panel-body", child: first });
+    const low = String(lower?.active ?? "").replace("lower-", "");
+    if (lower && off.includes(low)) run("layout.hide", { id: "panel-lower" });
+  }
+
   // The lower half: shows `id` there (hides it if it's already shown); no id toggles the half.
   toggleLower(id, cx) {
     const root = layout(), panel = find(root, "panel"), lower = find(root, "panel-lower");
@@ -408,7 +423,7 @@ export default class Tabs extends View {
       else { run("layout.show", { id: "panel-lower" }); run("layout.show", { id: "panel" }); }
       return;
     }
-    if (!LOWER.has(id)) return;
+    if (!LOWER.has(id) || offPanels().includes(id)) return;
     if (open && lower.active === `lower-${id}`) { run("layout.hide", { id: "panel-lower" }); return; }
     run("layout.select", { stack: "panel-lower", child: `lower-${id}` });
     run("layout.show", { id: "panel-lower" });
@@ -539,7 +554,7 @@ export default class Tabs extends View {
         .child(div().max_w(170).truncate().child(name))
         .when(c.zoomed, el => el.child(div().flex_none().h(16).px(4).flex().items_center().rounded(4).bg(t.accent + "26").text_size(10).font_medium().text_color(t.accent).child("Zoomed")))
         .when(Boolean(key), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(key)))
-        .when(c.status === "working", el => el.child(svg("mods/cockpit-workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(c.status === "working", el => el.child(div().size(12).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(t.working))))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).rounded(4).text_color(t.dim).cursor_pointer().tooltip("Close tab").accessibility_label(`Close ${name}`)
           .hover(s => s.text_color(t.foreground).bg(t.hover)).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/cockpit-pane/close.svg").size(12))));
@@ -578,6 +593,7 @@ export default class Tabs extends View {
         .on_click((_e, cx) => this.openNeovim(cx))
         .child(svg("mods/cockpit-workspace-chrome/terminal.svg").size(14))
         .when(words, el => el.child("Neovim")))
+      .child(button("settings", svg("mods/cockpit-workspace-chrome/settings.svg").size(14), () => run("cockpit-tabs.settings"), "Settings · panels and refresh (Ctrl+Space ,)"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/cockpit-tabs/win-min.svg").size(16) : "−", () => run("window.minimize"), "Minimize"))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/cockpit-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize"), w.maximized ? "Restore" : "Maximize"))
         .child(button("close-window", w.platform === "windows" ? svg("mods/cockpit-tabs/win-close.svg").size(16) : svg("mods/cockpit-pane/close.svg").size(13), () => run("window.close"), "Close window")));

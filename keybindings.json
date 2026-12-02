@@ -6,7 +6,7 @@
     "cmd-alt-up": "pane.resize:up",
     "cmd-alt-down": "pane.resize:down",
     "cmd-alt-r": "pane.rename",
-    "ctrl-b": "mod.open:cockpit-leader",
+    "ctrl-space": "mod.open:cockpit-leader",
     "cmd-b": "cockpit-tabs.sidebar",
     "cmd-g": "cockpit-tabs.key-review",
     "cmd-shift-h": "cockpit-tabs.key-home",
@@ -15,8 +15,5 @@
   },
   "terminal": {
     "cmd-a": "terminal.select_all"
-  },
-  "mod:cockpit-leader": {
-    "ctrl-b": "cockpit-leader.pass"
   }
 }

@@ -15,11 +15,43 @@ CONFIG = 'cockpit/config.json'  # where config.json goes, under HOME
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
+def panels_off():
+    """Panels turned off in Settings: shared "cockpit.prefs".off in Herdr's shared.json."""
+    try:
+        off = json.loads((HOME / 'shared.json').read_text()).get('cockpit.prefs', {}).get('off', [])
+        return sorted({p for p in off if isinstance(p, str)})
+    except (OSError, ValueError, AttributeError):
+        return []
+
+def generate_layout(text, off):
+    """layouts/cockpit.json is the full template. Panels turned off in Settings are taken out of it
+    (the upper stack's block and its lower-<id> copy), so Herdr never builds them. At least one panel
+    always stays in the upper stack; an emptied lower stack is dropped."""
+    if not off:
+        return text.encode()
+    layout = json.loads(text)
+    def visit(node):
+        if node.get('id') in ('panel-body', 'panel-lower'):
+            prefix = 'lower-' if node['id'] == 'panel-lower' else ''
+            keep = [k for k in node.get('children', []) if k.get('id', '')[len(prefix):] not in off]
+            if keep or node['id'] == 'panel-lower':
+                node['children'] = keep
+            kept = [k['id'] for k in node.get('children', [])]
+            if kept and node.get('active') not in kept:
+                node['active'] = kept[0]
+        for k in node.get('children', []):
+            visit(k)
+        if 'children' in node:
+            node['children'] = [k for k in node['children'] if not (k.get('id') == 'panel-lower' and not k.get('children'))]
+    visit(layout)
+    return (json.dumps(layout, indent=2) + '\n').encode()
+
 def sources():
     files = {str(p.relative_to(ROOT)): p.read_bytes()
             for folder in ('layouts', 'mods') for p in (ROOT / folder).rglob('*')
             if p.is_file() and not p.name.startswith('.')
             and p.name != 'jsconfig.json' and not p.name.endswith('.d.ts')}
+    files['layouts/cockpit.json'] = generate_layout(files['layouts/cockpit.json'].decode(), panels_off())
     if (ROOT / 'keybindings.json').exists():
         files['keybindings.json'] = (ROOT / 'keybindings.json').read_bytes()
     # Your own settings (copied from config.example.json); the mods read them from Herdr's folder.

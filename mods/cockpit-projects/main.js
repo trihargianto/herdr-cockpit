@@ -90,7 +90,7 @@ export default class Projects extends View {
     this.checkMissing(cx);
     // Focus handles report no blur: a cheap check redraws once when the keyboard leaves (or arrives),
     // so the highlight and the key footer don't linger.
-    // "focus" arrives when pane.go (Ctrl+B l) or the leader moves onto this panel.
+    // "focus" arrives when pane.go (Ctrl+Space l) or the leader moves onto this panel.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();

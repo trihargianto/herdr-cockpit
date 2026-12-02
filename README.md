@@ -34,29 +34,29 @@ with `Ctrl-C` and the layout stays. Check [Requirements](#requirements) first if
 | --- | --- |
 | Sidebar, top | **Spaces**: coloured avatars, a status badge per space (needs you, working, done), the repo's branch when it is unusual, `Ctrl+1` to `Ctrl+9` hints. |
 | Sidebar, bottom | **Agents**: counts by status that double as filters, sections in order of urgency, each agent's title, time in state, address and branch. |
-| Tab bar | Tabs with `Cmd+1` to `Cmd+9` hints, **+** and **Neovim**. |
+| Tab bar | Tabs with `Cmd+1` to `Cmd+9` hints, **+**, **Neovim**, and Settings. |
 | Right activity rail | Click an icon to open its panel or click it again to close the sidebar. Drag icons to reorder them. Right-click a supported panel to toggle it in the lower half. Badges show counts for Inbox, MRs, Tasks, Annotations, and Ports. |
 | Pane header | Program, folder, branch and the terminal's Herdr address. |
 | Status bar | Machine, address, folder, branch; then chips that appear only when they matter: agents that need you, failed pipelines, Herdr errors, an automation due within the hour, quiet mode, Claude's 5-hour limit (amber past 70%, red past 90%), CPU and memory. Each opens the pane behind it. |
 | Dock icon | A badge with the agents that need you plus your failed pipelines. |
 | Side pane: **Home** | The default pane. Herdr errors, agents that are stuck or finished, MRs waiting for your review, your MRs that are failing, in conflict or running, the tasks you are doing (each with its Jira key, space, agent and MR), your Claude and Codex limits with the next automation, and what you shipped since the last workday or this week, with **Copy standup** (Done, Doing, Blockers as Markdown). The bell turns alerts off (quiet mode). |
 | Side pane: **Inbox** | Agents that need you or just finished, with the end of their screen and a reply box. **Other agents** (folded) lists the rest, so you can message any agent from here. |
-| Side pane: **Tasks** | A to-do list with Markdown details and links. A task with a Jira key in its title or a Jira link becomes a work item: chips for the Jira card, the space on that branch and the MR with its pipeline. "Send to agent" writes the task as a brief file and sends the agent a one-line pointer. You set the order within a group: drag a card by its header, or `J`/`K`; a task that changes status goes to the top of its new group. Done tasks move to an archive file after a week, or at once with **Archive now**. |
+| Side pane: **Tasks** | A to-do list with Markdown details and links. A task with a Jira key in its title or a Jira link becomes a work item: chips for the Jira card, the space on that branch and the MR with its pipeline. "Send to agent" writes the task as a brief file (details, links, Jira, branch, MR, a block and the progress notes so far) and sends the agent a one-line pointer. The send menu can also start a new agent tab on the task in its space (**New agent tab**, programs from `agents` in `config.json`), and a task can be linked to an agent without sending anything; its agent pill goes to that terminal and reads **Finished** or **Needs you** when it stops. Paste a URL into quick add and it goes under Links (a Jira link titles the task with the card's summary, through `acli`). Tasks marked for today sit in a **Today** group on top; one row offers to carry over yesterday's unfinished ones. You set the order within a group: drag a card by its header, or `J`/`K`; a task that changes status goes to the top of its new group. Done tasks move to an archive file after a week, or at once with **Archive now**. An edit to `tasks.json` from outside shows up at once, and is merged rather than overwritten by the panel's next save. |
 | Side pane: **MRs** | Your open GitLab merge requests and ones waiting for your review, with pipeline state, Retry, Open and Copy link. |
 | Side pane: **Projects** | Your project folders. Click one to go to its space; **Start** (or `s`) makes a new space with Agent (Claude), Edit (Neovim) and Runner (a shell) tabs. |
 | Side pane: **Monitoring** | Context fullness per agent session, 5-hour and weekly limits for Claude and Codex, and CPU and memory per space and pane. |
 | Side pane: **Ports** | Dev servers listening on a port, with their folder and space. Open, copy the URL, or stop one. |
 | Side pane: **Review** | Opens [Hunk](https://www.hunk.dev/) on the repo you are in, and lists open Hunk windows. |
-| Side pane: **Annotations** | Notes on terminal text, for agents. Select text in any terminal and press `Ctrl+B A` (or right-click › **Annotate selection**), write a comment, `Cmd+Enter` saves. The pane lists the notes of the space you're in, grouped by the terminal they came from. **Send** makes them one message to an agent (the one they came from, the focused one, or one you pick); a busy agent gets it once it's idle. **Paste** puts it in the agent's prompt without sending. Right-click an agent › **Send annotations here** does the same from the terminal. |
-| Plannotator reviews | `Ctrl+B o` (or right-click an agent › **Review last reply in Plannotator**) opens the agent's last reply in [Plannotator](https://plannotator.ai) in your browser; `Ctrl+B d` opens the documents of the repo you're in. Comment, then **Approve** or send feedback: it goes to the agent as its next message (waiting if it's busy), or into Annotations when the review didn't start from an agent. For Claude Code the reply comes from its transcript; other agents, from the end of their screen. Needs `plannotator` on your PATH. |
+| Side pane: **Annotations** | Notes on terminal text, for agents. Select text in any terminal and press `Ctrl+Space A` (or right-click › **Annotate selection**), write a comment, `Cmd+Enter` saves. The pane lists the notes of the space you're in, grouped by the terminal they came from. **Send** makes them one message to an agent (the one they came from, the focused one, or one you pick); a busy agent gets it once it's idle. **Paste** puts it in the agent's prompt without sending. Right-click an agent › **Send annotations here** does the same from the terminal. |
+| Plannotator reviews | `Ctrl+Space o` (or right-click an agent › **Review last reply in Plannotator**) opens the agent's last reply in [Plannotator](https://plannotator.ai) in your browser; `Ctrl+Space d` opens the documents of the repo you're in. Comment, then **Approve** or send feedback: it goes to the agent as its next message (waiting if it's busy), or into Annotations when the review didn't start from an agent. For Claude Code the reply comes from its transcript; other agents, from the end of their screen. Needs `plannotator` on your PATH. |
 | Side pane: **Agent talk** | Which agents message which. |
 | Side pane: **Automations** | Your crontab's jobs: add, edit, turn on and off. |
 
 ### Keyboard in panels and the sidebar
 
 Every side panel and both sidebar lists work like a vim buffer once they have the keyboard. They get it
-from `Ctrl+B p …`, `Cmd+Shift+H`, `Cmd+I` and `Cmd+G` (open and focus), `Ctrl+B P …` (lower half), or by
-moving onto them from a pane with `Ctrl+B h`/`l`, or by clicking anywhere in them. While a panel has the keyboard its title turns accent
+from `Ctrl+Space p …`, `Cmd+Shift+H`, `Cmd+I` and `Cmd+G` (open and focus), `Ctrl+Space P …` (lower half), or by
+moving onto them from a pane with `Ctrl+Space h`/`l`, or by clicking anywhere in them. While a panel has the keyboard its title turns accent
 and a footer lists its keys; `?` shows them all. The shared rules live in `nav.js`, one copy per mod.
 
 | Key | Everywhere |
@@ -73,7 +73,7 @@ and a footer lists its keys; `?` shows them all. The shared rules live in `nav.j
 | Home | `p` peek agent, `c` copy standup, `w` day or week, `m` quiet, `i` `t` Inbox, Tasks |
 | Inbox | `i`/`a` reply (`Esc` back to the list), `f` go to agent, `p` peek, `O` other agents |
 | MRs | `R` retry pipeline, `f` filters, `D` hide drafts |
-| Tasks | `x`/`Space` next status, `J`/`K` move down, up, `a`/`o` quick add, `e` edit, `s` send to agent, `f` filter, `D` done, `A` archive done |
+| Tasks | `x`/`Space` next status, `J`/`K` move down, up, `a`/`o` quick add, `/` search (`Esc` clears), `e` edit, `s` send to agent, `S` agent menu (`j`/`k`, `Enter` sends or starts, `l` links), `L` link to the active agent (again unlinks), `N` new task from the active agent, `ga` go to its agent, `gj` `gm` `gs` `gl` Jira, MR, space, first link, `yy` copy brief, `t` today, `T` today only, `dd` delete, `u` undo delete, `f` filter, `D` done, `A` archive done |
 | Ports | `s` go to space, `H` hidden listeners |
 | Monitoring | `[` `]` machine |
 | Review | `t` beside or new tab |
@@ -93,14 +93,14 @@ review. In Herdr it is a toast (click it for the MRs pane); with the window in t
 a macOS notification, and a failed pipeline plays Herdr's "needs you" sound. Install `terminal-notifier`
 so that clicking the macOS notification opens Herdr: without it the notification is posted by
 `osascript`, and macOS opens Script Editor on click. The first poll after a
-start only sets the baseline, so nothing old is announced. Quiet mode (`Ctrl+B q` or the bell on Home)
+start only sets the baseline, so nothing old is announced. Quiet mode (`Ctrl+Space q` or the bell on Home)
 keeps only the Dock badge. Agents that need you are left to Herdr's own alerts.
 
 ### Keys
 
 `Cmd+P` opens the quick switcher: spaces, tabs, agents and addresses, and typing a panel's name
-("inb", "ports") offers to open it. `Ctrl+B` opens the leader; the next key runs a command or opens a
-group, and `?` lists every shortcut. Pressing `Ctrl+B` twice sends a real `Ctrl+B` to the terminal.
+("inb", "ports") offers to open it. `Ctrl+Space` opens the leader; the next key runs a command or opens a
+group, and `?` lists every shortcut.
 
 | Key | Does |
 | --- | --- |
@@ -156,7 +156,7 @@ Here's what you need before `dev.py` will run:
 | Codex | Its limits in **Monitoring** | |
 | `crontab` | The **Automations** pane (built into macOS) | `crontab -l` |
 | A Jira site | Jira keys in tasks become links | set `jiraUrl` in `config.json` |
-| `plannotator` | Plannotator reviews (`Ctrl+B o`, `Ctrl+B d`) | [plannotator.ai](https://plannotator.ai) |
+| `plannotator` | Plannotator reviews (`Ctrl+Space o`, `Ctrl+Space d`) | [plannotator.ai](https://plannotator.ai) |
 | Node.js 18+ | Only to run the tests | `node --version` |
 
 **Monitoring reads limits from the agent's screen.** It needs Claude Code's status line to print
@@ -188,6 +188,9 @@ cp config.example.json config.json
 `jiraUrl` is your Jira site, without `/browse`. Remove the line, or skip the file, if you don't use
 Jira: keys like `ABC-123` still show on tasks, just without a link.
 
+`agents` (optional) lists the programs the Tasks send menu can start in a new tab, each a command line,
+for example `"agents": ["claude", "codex"]`. Without it the menu offers `claude`.
+
 ### 3. Publish
 
 ```sh
@@ -210,7 +213,7 @@ Press `Ctrl-C` to stop watching: the layout stays installed. To publish once and
 ### 4. First look
 
 - Open **Home** with `Cmd+Shift+H`: what needs you now.
-- Press `Ctrl+B` then `?` for every shortcut.
+- Press `Ctrl+Space` then `?` for every shortcut.
 - If you use GitLab, MRs show up on the next poll (every 3 minutes), or at once with `r` in the MRs pane.
 
 ## Configure
@@ -279,7 +282,8 @@ terminal list and a space's stored folder only record where something started, s
 | `mods/cockpit-spaces`, `cockpit-dashboard` | Sidebar: spaces list and agents panel |
 | `mods/cockpit-pane` | Pane headers |
 | `mods/cockpit-workspace-chrome`, `cockpit-workspace-status` | Sidebar top row and footer; status bar |
-| `mods/cockpit-leader`, `cockpit-picker`, `cockpit-panel-menu` | `Ctrl+B` leader, `Cmd+P` switcher, and the right activity rail |
+| `mods/cockpit-leader`, `cockpit-picker`, `cockpit-panel-menu` | `Ctrl+Space` leader, `Cmd+P` switcher, and the right activity rail |
+| `mods/cockpit-settings` | Settings (gear in the tab bar, `Ctrl+Space ,`): turn panels on or off, set how often MRs, Ports, Monitoring and the memory chip refresh. Saved in shared `cockpit.prefs` |
 | `mods/cockpit-annotate` | Annotations: the note dialog and the side pane. `annolib.js` (also in `cockpit-tabs`, which captures selections, sends the queue and runs Plannotator reviews) holds the note format and message |
 | `mods/cockpit-menu` | The terminal right-click menu: Herdr's items plus Annotate, Send annotations here and Review last reply |
 | `mods/cockpit-inbox`, `cockpit-tasks`, `cockpit-mrs`, `cockpit-projects`, `cockpit-usage`, `cockpit-ports`, `cockpit-review`, `cockpit-talk`, `cockpit-automations` | The other side panes |

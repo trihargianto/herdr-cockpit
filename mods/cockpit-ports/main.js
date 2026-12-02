@@ -116,7 +116,7 @@ export default class Ports extends View {
     cx.timer.every(2000, (cx) => {
       // The first look runs even with the window in the background, so the pane never sits on "Looking…".
       if (shown("ports") && !this.firstLook) { this.firstLook = true; this.refresh(cx); return; }
-      if (window()?.active && shown("ports") && Date.now() - this.last > 10000) this.refresh(cx);
+      if (window()?.active && shown("ports") && Date.now() - this.last > (shared("cockpit.prefs")?.every?.ports ?? 10) * 1000) this.refresh(cx); // Settings > Refresh
     });
   }
 

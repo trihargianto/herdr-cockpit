@@ -100,7 +100,8 @@ export default class Picker extends View {
       out.push({ kind: "earlier", count: quiet.length });
       if (this.showEarlier || f) quiet.forEach(add);
     }
-    if (f) for (const [id, words] of PANELS) if (words.toLowerCase().split(" ").some((w) => w.startsWith(f)) || words.toLowerCase().includes(f)) out.push({ kind: "panel", id, name: words.split(" ").slice(0, id === "mrs" ? 2 : id === "talk" ? 2 : 1).join(" ") });
+    const off = shared("cockpit.prefs")?.off ?? [];
+    if (f) for (const [id, words] of PANELS) if (!off.includes(id) && (words.toLowerCase().split(" ").some((w) => w.startsWith(f)) || words.toLowerCase().includes(f))) out.push({ kind: "panel", id, name: words.split(" ").slice(0, id === "mrs" ? 2 : id === "talk" ? 2 : 1).join(" ") });
     out.push({ kind: "new" });
     out.push({ kind: "space", machine: null });
     for (const m of this.machines) out.push({ kind: "space", machine: m });
@@ -124,7 +125,7 @@ export default class Picker extends View {
   }
 
   glyph(t, st) {
-    if (st === "working") return svg("mods/cockpit-workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900);
+    if (st === "working") return div().size(12).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(t.working));
     return div().w(12).flex_none().text_color(t[st] ?? t.dim).child(st === "idle" ? "○" : st ? "●" : "·");
   }
 

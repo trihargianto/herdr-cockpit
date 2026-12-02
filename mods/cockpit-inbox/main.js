@@ -220,7 +220,7 @@ export default class Inbox extends View {
           .when(Boolean(at), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(now - at))))
           .child(a.status === "blocked"
             ? div().size(16).flex_none().rounded(4).bg(color + "26").text_size(10.5).font_bold().text_color(color).flex().items_center().justify_center().child("!")
-            : a.status === "working" ? svg(`${ICONS}/spinner.svg`).size(12).mx(2).flex_none().text_color(color).spin(900)
+            : a.status === "working" ? div().size(12).flex_none().flex().items_center().justify_center().mx(2).child(div().size(7).rounded(4).bg(color))
               : div().size(7).mx(2).flex_none().rounded(4).bg(color)))
         .child(h_flex().pl(24).gap(6).items_center().text_size(11.5).text_color(t.dim)
           .child(this.address(t, a.address))

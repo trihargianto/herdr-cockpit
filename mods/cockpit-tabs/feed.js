@@ -5,13 +5,13 @@
 //   cockpit.limits  { claude: { five, fiveAt, week, weekAt, at }, codex: {...} }
 //   cockpit.next    { name, schedule, at } | null
 //   cockpit.errors  [string]
-// Merge requests keep polling while the window is in the background, so alerts still arrive.
+// Merge requests keep polling while the window is in the background, so the Dock badge stays current.
 // Read-only `glab api` GETs, `hc read`, `crontab -l` and `herdr-app status`.
 
-import { exec, hc, home, window, agents, shared, setShared, notify, playSound, setBadge, checking } from "herdr";
-import { mrEvents, eventText, parseLimits, durationMs, nextJob } from "./feedlib.js";
+import { exec, hc, home, window, agents, shared, setShared, setBadge, checking } from "herdr";
+import { parseLimits, durationMs, nextJob } from "./feedlib.js";
 
-const MR_EVERY = 180000, LIMITS_EVERY = 60000, CRON_EVERY = 300000, ERRORS_EVERY = 60000;
+const MR_DEFAULT = 300000, LIMITS_EVERY = 60000, CRON_EVERY = 300000, ERRORS_EVERY = 60000;
 const DETAIL_LIMIT = 12;
 const GLAB_AT_ONCE = 4; // a poll is ~30 `glab` calls: a few at a time, not a burst of processes
 const RECHECK_EVERY = 900000; // approvals and comments of an unchanged MR are asked again after 15 min
@@ -35,24 +35,6 @@ async function glab(args) {
     running -= 1;
     waiting.shift()?.();
   }
-}
-
-// A macOS notification whose click brings Herdr to the front on the MRs panel. macOS hands a click
-// to the app that posted the notification, so `osascript` ones open Script Editor: `terminal-notifier`
-// (`brew install terminal-notifier`) posts it and, on click, activates Herdr and runs the command.
-// Without it, the osascript banner still says what happened.
-async function systemNotify(title, body) {
-  const opts = { cwd: home(), timeout: 5000 };
-  try {
-    const r = await exec("terminal-notifier", [
-      "-title", "Herdr Cockpit", "-subtitle", title, "-message", body,
-      "-activate", "dev.herdr.app",
-      "-execute", `'${home()}/.local/bin/herdr-app' do cockpit-tabs.panel`,
-    ], opts);
-    if (r.code === 0) return;
-  } catch {}
-  const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  exec("osascript", ["-e", `display notification "${esc(body)}" with title "Herdr Cockpit" subtitle "${esc(title)}"`], opts).catch(() => {});
 }
 
 // Only what the panes need, so shared.json stays small.
@@ -90,7 +72,8 @@ export class Feed {
   tick(cx, first) {
     const now = Date.now();
     const active = window()?.active !== false;
-    if (first || now - this.last.mrs >= MR_EVERY) this.mrs(cx);
+    const mrEvery = (shared("cockpit.prefs")?.every?.mrs ?? MR_DEFAULT / 1000) * 1000; // Settings > Refresh
+    if (first || now - this.last.mrs >= mrEvery) this.mrs(cx);
     if (active && (first || now - this.last.limits >= LIMITS_EVERY)) this.limits(cx);
     if (first || now - this.last.cron >= CRON_EVERY) this.cron(cx);
     if (active && (first || now - this.last.errors >= ERRORS_EVERY)) this.errors(cx);
@@ -168,7 +151,6 @@ export class Feed {
         }));
         for (const id of this.checked.keys()) if (!seen.has(id)) this.checked.delete(id);
         const next = { at: Date.now(), me, mine, reviews, error: null };
-        this.alert(mrEvents(this.snapshot, next));
         this.snapshot = { mine, reviews };
         try { localStorage.setItem("mr-snapshot", JSON.stringify(this.snapshot)); } catch {}
         this.failures = 0;
@@ -185,19 +167,6 @@ export class Feed {
         }
       }
     });
-  }
-
-  // Toasts in Herdr; with the window in the background, a system notification too (and a sound for
-  // a failed pipeline). Quiet mode (shared "cockpit.quiet") keeps only the Dock badge.
-  alert(events) {
-    if (!events.length || shared("cockpit.quiet")) return;
-    const away = window()?.active === false;
-    for (const e of events.slice(0, 4)) {
-      const { title, body, level } = eventText(e);
-      notify({ title, body, level, timeout: e.kind === "failed" ? 12000 : 6000, action: { name: "cockpit-tabs.panel", args: {} } });
-      if (away) systemNotify(title, body);
-    }
-    if (away && events.some((e) => e.kind === "failed")) playSound("blocked");
   }
 
   // The freshest Claude and Codex screens' status lines. Two `hc read`s a minute at most.

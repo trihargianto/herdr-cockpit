@@ -17,12 +17,18 @@ export default class WorkspaceStatus extends View {
   init(_props, cx) {
     // The address just copied, shown as "Copied" for a moment.
     this.copied = null;
-    // The whole Mac's load, as Monitoring counts it, read every 5 seconds while the window is in front.
+    // The whole Mac's load, as Monitoring counts it, read every 15 seconds while the window is in front.
     this.load = null; // { cpu: 0..1, memKb, ramKb }
     this.sys = null;
     this.reading = false;
     this.readLoad(cx);
-    cx.timer.every(5000, (cx) => { if (window()?.active !== false) this.readLoad(cx); });
+    // Settings > Refresh: Off, or every 15, 30 or 60 seconds.
+    cx.timer.every(15000, (cx) => {
+      const every = shared("cockpit.prefs")?.every?.memory ?? 15;
+      if (!every || window()?.active === false || Date.now() - (this.loadAt ?? 0) < every * 1000 - 500) return;
+      this.loadAt = Date.now();
+      this.readLoad(cx);
+    });
   }
 
   readLoad(cx) {
@@ -183,10 +189,10 @@ export default class WorkspaceStatus extends View {
         tip: `Next automation: ${next.name} (${next.schedule}). Click for Automations`,
       })))
       .when(quiet, (el) => el.child(this.chip(t, "status-quiet", {
-        text: "Quiet", panel: "cockpit-tabs.quiet", tip: "MR alerts are paused. Click (or Ctrl+B q) to turn them back on",
+        text: "Quiet", panel: "cockpit-tabs.quiet", tip: "MR alerts are paused. Click (or Ctrl+Space q) to turn them back on",
       })))
       .when(Boolean(this.limitChip(t, now)), (el) => el.child(this.limitChip(t, now)))
-      .when(Boolean(this.load), (el) => el.child(this.loadChip(t)))
+      .when(Boolean(this.load) && (shared("cockpit.prefs")?.every?.memory ?? 15) !== 0, (el) => el.child(this.loadChip(t)))
       .child(div().id("palette").flex_none().text_color(t.dim).cursor_pointer().on_click(() => run("app.palette")).child(this.hint(t)));
   }
 }

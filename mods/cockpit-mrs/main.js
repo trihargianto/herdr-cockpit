@@ -164,7 +164,7 @@ export default class Mrs extends View {
     switch (status) {
       case "success": return { label: "Passed", color: t.ansi2, mark: div().size(7).mx(2).rounded(4).bg(t.ansi2).flex_none() };
       case "failed": return { label: "Failed", color: t.blocked, mark: div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!") };
-      case "running": return { label: "Running", color: t.working, mark: svg(`${ICONS}/spinner.svg`).size(12).flex_none().text_color(t.working).spin(900) };
+      case "running": return { label: "Running", color: t.working, mark: div().size(12).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(t.working)) };
       case "pending": case "created": case "preparing": case "waiting_for_resource": case "scheduled":
         return { label: "Waiting", color: t.muted, mark: div().size(7).mx(2).rounded(4).border(1.5).border_color(t.idle ?? t.dim).flex_none() };
       case "canceled": return { label: "Canceled", color: t.dim, mark: div().size(7).mx(2).rounded(4).border(1.5).border_color(t.dim).flex_none() };

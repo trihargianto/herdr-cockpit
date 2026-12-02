@@ -227,7 +227,7 @@ export default class Home extends View {
 
   pipeMark(t, status) {
     if (status === "failed") return this.bang(t.blocked);
-    if (RUNNING.includes(status)) return div().size(16).flex_none().flex().items_center().justify_center().child(svg(`${ICONS}/spinner.svg`).size(12).text_color(t.working).spin(900));
+    if (RUNNING.includes(status)) return div().size(16).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(t.working));
     if (status === "success") return this.dot(t.ansi2);
     return this.dot(t.dim);
   }

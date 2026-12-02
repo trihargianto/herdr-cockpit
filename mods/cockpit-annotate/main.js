@@ -2,7 +2,7 @@
 //
 // Two jobs, one mod:
 // - The note dialog (opened as an overlay with props.mode "new" or "edit"): the quote, a comment box,
-//   Cmd+Enter saves. cockpit-tabs opens it after copying the selection (Ctrl+B A, or right-click >
+//   Cmd+Enter saves. cockpit-tabs opens it after copying the selection (Ctrl+Space A, or right-click >
 //   Annotate selection), so the selection is read before any overlay takes the keyboard.
 // - The side panel: notes of the space you're in (or every space), grouped by the terminal they came
 //   from. Send queues them for an agent; cockpit-tabs (always on screen) delivers them when that agent
@@ -377,7 +377,7 @@ export default class Annotate extends View {
     return h_flex().id(`an-queue-${q.to}`).w_full().flex_none().px(10).py(7).gap(8).items_center().rounded(8)
       .bg(color + "14").border(1).border_color(color + "40")
       .child(sending
-        ? svg(`${ICONS}/spinner.svg`).size(12).flex_none().text_color(color).spin(900)
+        ? div().size(12).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(color))
         : svg(`${OWN}/clock.svg`).size(12).flex_none().text_color(color))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(12).child(`${q.notes.length} for ${this.agentName(q.to)}`))
@@ -458,7 +458,7 @@ export default class Annotate extends View {
     }
     if (!pending.length && !queued.length) kids.push(v_flex().px(4).py(8).gap(4)
       .child(div().text_color(t.muted).child(this.all ? "No annotations" : "No annotations in this space"))
-      .child(div().text_size(12).text_color(t.dim).child("Select text in a terminal, then press Ctrl+B A or right-click › Annotate selection."))
+      .child(div().text_size(12).text_color(t.dim).child("Select text in a terminal, then press Ctrl+Space A or right-click › Annotate selection."))
       .when(elsewhere > 0, (el) => el.child(div().id("an-show-all").mt(4).text_size(12).text_color(t.accent).cursor_pointer()
         .hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.all = true; try { localStorage.setItem("all", "1"); } catch {} cx.notify(); })

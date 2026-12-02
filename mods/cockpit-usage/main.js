@@ -1,13 +1,13 @@
 // Monitoring: the numbers you glance at, not a report. How full each agent's context is, and how much
 // of the 5-hour and weekly limits is used, for Claude and for Codex.
-// They are read from the status lines the agents already draw on their own screens
-// (`hc read`, read-only, one terminal at a time), so they match what you see there.
+// Context and Claude usage come from agent screens. Codex account limits use the local App Server
+// when available, with screen readings as a fallback.
 // Refreshes every minute while the window is in front. CPU and memory per space and pane
 // come from one `ps` every few seconds (a pane's shell and everything it started).
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { agents, hc, exec, home, machines, panes, spaces, theme, window, settings, layout, props, run, nextCommand } from "herdr";
+import { agents, hc, exec, appHome, home, machines, panes, spaces, theme, window, settings, layout, props, run, nextCommand, shared } from "herdr";
 import { Nav, footer } from "./nav.js";
 
 const ICONS = "mods/cockpit-workspace-chrome";
@@ -117,6 +117,14 @@ function resetMoment(text, now) {
   return ms ? now + ms : null;
 }
 
+async function readCodexLimits() {
+  try {
+    const result = await exec("python3", [`${appHome()}/mods/cockpit-usage/codex-limits.py`], { cwd: home(), timeout: 10000 });
+    if (result.code === 0) return JSON.parse(result.stdout) ?? {};
+  } catch {}
+  return {};
+}
+
 // A pane in the side panel does work only while it is the one shown: a hidden pane's timers still run,
 // so each tick asks first. (The tab bar keeps its own counters, which are always needed.)
 function findNode(node, id) {
@@ -174,7 +182,9 @@ export default class Usage extends View {
     cx.timer.every(3000, (cx) => {
       if (!shown("usage")) return;
       const active = window()?.active !== false;
-      if (active || !this.mons[this.machine ?? ""]) this.monitor(cx);
+      // Settings > Refresh: the process monitor looks every N seconds (3 by default).
+      const every = (shared("cockpit.prefs")?.every?.usage ?? 3) * 1000;
+      if ((active || !this.mons[this.machine ?? ""]) && Date.now() - (this.monAt ?? 0) >= every - 200) { this.monAt = Date.now(); this.monitor(cx); }
       if (active && Date.now() - this.last > 60000) this.refresh(cx);
     });
   }
@@ -300,7 +310,7 @@ export default class Usage extends View {
           } catch {}
         }
       };
-      await Promise.all(Array.from({ length: 4 }, worker));
+      const [codex] = await Promise.all([readCodexLimits(), ...Array.from({ length: 4 }, worker)]);
       // The account's limits are the same in every session of one agent: take the freshest reading.
       const freshest = (kind, key) => seen.filter((s) => s.kind === kind && s[key] != null).sort((a, b) => b.seq - a.seq)[0] ?? null;
       // A window with no fresh reading keeps its last one. Its reset moment is saved, not "in 3h".
@@ -309,6 +319,11 @@ export default class Usage extends View {
         const prev = this.acct[kind] ?? {};
         const out = { ...prev };
         for (const [key, resetKey] of [["five", "fiveReset"], ["week", "weekReset"]]) {
+          const local = kind === "codex" ? codex[key] : null;
+          if (local) {
+            out[key] = { ...local, readAt: now };
+            continue;
+          }
           const r = freshest(kind, key);
           if (r) out[key] = { pct: r[key], resetAt: resetMoment(r[resetKey], now) ?? (prev[key]?.resetAt > now ? prev[key].resetAt : null), readAt: now };
         }
@@ -672,7 +687,7 @@ export default class Usage extends View {
           .child(div().text_size(12).text_color(t.dim).text_center().whitespace_normal()
             .child("No agent is showing a context meter. Run Claude with its status line, or Codex, in a terminal."))))
         .when(Boolean(d) && here === null, (el) => el.child(div().px(4).pt(2).text_size(11).text_color(t.dim).whitespace_normal()
-          .child("Read from the agents' own status lines, once a minute."))))
+          .child("Usage refreshes once a minute while Monitoring is open."))))
       .when(kbd, (el) => el.child(footer({ h_flex, div }, t,
         [["↵ o", "go to it"], ["[ ]", "machine"], ["r", "refresh"]], this.nav.help)));
   }

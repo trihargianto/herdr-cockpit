@@ -442,7 +442,7 @@ export default class Spaces extends View {
 
   // The most urgent agent state of a space: a spinner, a ! or a dot, and how many agents share it.
   attention(t, status, count) {
-    if (status === "working") return svg("mods/cockpit-workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900);
+    if (status === "working") return div().size(12).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(t.working));
     if (status === "blocked") return div().size(16).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold()
       .text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (status === "done") return div().size(7).mx(2).flex_none().rounded(4).bg(t.done);

@@ -13,7 +13,7 @@ const PANELS = [
   ["inbox", "Inbox", "inbox"],
   ["mrs", "Merge requests", "git-pull-request"],
   ["tasks", "Tasks", "list-todo"],
-  ["re view", "Review", null],
+  ["review", "Review", null],
   ["projects", "Projects", "projects"],
   ["annotate", "Annotations", "annotate"],
   ["talk", "Agent talk", "talk"],
@@ -145,7 +145,8 @@ export default class PanelRail extends View {
 
   orderedPanels() {
     const stored = shared(ORDER_KEY);
-    const order = Array.isArray(stored) ? [...new Set(stored)] : [];
+    // Keep the position saved by versions that used the misspelled Review ID.
+    const order = Array.isArray(stored) ? [...new Set(stored.map((id) => id === "re view" ? "review" : id))] : [];
     const byId = new Map(PANELS.map((item) => [item[0], item]));
     return [...PANELS.filter(([id]) => !order.includes(id)), ...order.map((id) => byId.get(id)).filter(Boolean)];
   }
