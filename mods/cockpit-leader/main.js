@@ -96,6 +96,13 @@ const TREE = [
   { key: "?", label: "All shortcuts", help: true },
 ];
 
+// The list is as tall as the biggest level (two columns of 30px rows), the same at every level so the
+// popup doesn't jump as you go into a group. It used to be a fixed 300px, which hid the last keys.
+function listHeight(items = TREE) {
+  const shown = items;
+  return Math.max(Math.ceil(shown.length / 2) * 30, ...shown.filter((i) => i.items).map((i) => listHeight(i.items)));
+}
+
 // Every leader chord, flat, for the help list: ["t", "n"] with its label.
 function chords(items = TREE, prefix = [], group = "") {
   const out = [];
@@ -268,7 +275,7 @@ export default class Leader extends View {
         .children(crumbs.map((c, i) => h_flex().gap(6).items_center().child(this.cap(t, c, i === 0)).when(i < crumbs.length - 1, (el) => el.child(div().text_color(t.dim).child("›")))))
         .child(div().flex_1())
         .child(div().text_size(11).text_color(t.dim).child(this.path.length ? "⌫ back · Esc close" : "Esc close")))
-      .child(v_flex().id("lead-list").h(300).flex_none().overflow_y_scrollbar()
+      .child(v_flex().id("lead-list").h(listHeight()).flex_none().overflow_y_scrollbar()
         .child(h_flex().flex_wrap().w_full().children(items.map(col))))
       .child(div().text_size(11).text_color(t.dim).child("Ctrl+B again sends Ctrl+B to the terminal"));
   }
