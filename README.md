@@ -129,6 +129,7 @@ group, and `?` lists every shortcut. Pressing `Ctrl+B` twice sends a real `Ctrl+
 | `n` | Neovim tab |
 | `b`, `B` | Sidebar: rail or full; hide or show it |
 | `e` | Side panel, show or hide |
+| `z` | Centered layout on or off (as in VS Code): a margin on each side while the tab shows one pane, alone or zoomed |
 | `f f`, `f p` | Quick switcher, command palette |
 
 ## Requirements

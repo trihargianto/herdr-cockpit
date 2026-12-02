@@ -101,6 +101,7 @@ export default class Tabs extends View {
       if (pane) run("pane.focus", { pane });
     }
     else if (c === "sidebar-hide") run("layout.toggle", { id: "sidebar" });
+    else if (c === "center") this.toggleCenter();
     else if (c.startsWith("lower-")) this.toggleLower(c.slice(6), cx);
     else if (c === "lower") this.toggleLower(null);
     else if (c === "quiet") {
@@ -415,6 +416,48 @@ export default class Tabs extends View {
     if (cx && MODS[id]) for (const ms of [120, 400]) cx.timer.after(ms, () => run(`${MODS[id]}.focus-lower`));
   }
 
+  // Centered layout, as in VS Code: a hidden gutter on each side of the panes. It's a mode you turn on
+  // (kept in shared state), and it only shows while the tab shows one pane (alone or zoomed): splits keep
+  // the full width. No toast when it visibly changes; one when it can't apply yet, so the key isn't silent.
+  toggleCenter() {
+    const on = !shared("cockpit.centered");
+    setShared("cockpit.centered", on);
+    if (on && !this.centerFits()) notify({ title: "Centered layout on", body: "It shows when the tab has one pane, or one is zoomed.", level: "info", timeout: 2500 });
+  }
+
+  centerFits() {
+    const tab = spaces().find((s) => s.active)?.tabs?.find((t) => t.active)?.id;
+    const shown = panes().filter((p) => p.tab === tab);
+    return shown.length === 1 || shown.some((p) => p.zoomed);
+  }
+
+  // Runs from render (live data changes re-render), so a split, a close, a zoom or a tab switch moves the
+  // gutters at once. show/hide are idempotent, and they only run when the layout disagrees.
+  syncCenter() {
+    if (checking()) return;
+    const want = Boolean(shared("cockpit.centered")) && this.centerFits();
+    const root = layout();
+    for (const id of ["gutter-l", "gutter-r"]) {
+      const node = find(root, id);
+      if (node && Boolean(node.hidden) === want) run(want ? "layout.show" : "layout.hide", { id });
+    }
+    if (want) this.mirrorGutters(root);
+  }
+
+  // Dragging either edge moves the other one too, as in VS Code: the gutter that changed since the last
+  // look sets the other's size. Gutters dragged to px leave the panes to take the rest (a weight), so the
+  // three always fill the row and stay centered when the window or the side panel changes.
+  mirrorGutters(root) {
+    const l = find(root, "gutter-l"), r = find(root, "gutter-r"), main = find(root, "main");
+    if (!l || !r || l.hidden || r.hidden) return;
+    const key = (n) => JSON.stringify(n.size ?? null);
+    const src = key(l) === this.gutterSize && key(r) !== this.gutterSize ? r : l;
+    const dst = src === l ? r : l;
+    this.gutterSize = key(src);
+    if (key(dst) !== key(src) && src.size) run("layout.resize", { id: dst.id, ...src.size });
+    if (src.size?.px != null && main?.size?.px != null) run("layout.resize", { id: "main", weight: 5 });
+  }
+
   // The agent that has needed you longest, or the one that finished most recently.
   goAgent(status) {
     const tabs = new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab]));
@@ -454,6 +497,7 @@ export default class Tabs extends View {
 
   render() {
     const t = theme();
+    this.syncCenter();
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
     const active = shown.findIndex(tab => tab.active);

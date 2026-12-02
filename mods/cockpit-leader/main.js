@@ -92,6 +92,7 @@ const TREE = [
   { key: "b", label: "Sidebar: rail or full", run: [["cockpit-tabs.sidebar"]] },
   { key: "B", label: "Hide or show the sidebar", run: [["cockpit-tabs.sidebar-hide"]] },
   { key: "e", label: "Toggle right panel", run: [["layout.toggle", { id: "panel" }]] },
+  { key: "z", label: "Centered layout", run: tabs("center") },
   { key: "?", label: "All shortcuts", help: true },
 ];
 
@@ -116,7 +117,7 @@ const ABOUT = {
   "space.new": "New space", "space.next": "Next space", "space.prev": "Previous space", "space.select": "Go to space", "space.rename": "Rename space", "space.close": "Close space",
   "agent.next": "Next agent", "agent.prev": "Previous agent", "layout.switch": "Switch layout", "layout.toggle": "Toggle", "layout.select": "Show panel", "layout.show": "Show", "layout.hide": "Hide",
   "mod.open": "Open", "cockpit-leader.pass": "Send Ctrl+B to the terminal", "mod.open:cockpit-picker": "Quick switcher", "mod.open:cockpit-leader": "Leader keys",
-  "cockpit-tabs.sidebar": "Sidebar: rail or full", "cockpit-tabs.key-review": "Review panel", "cockpit-tabs.annotate": "Annotate selection", "cockpit-tabs.review-last": "Review last reply in Plannotator", "cockpit-tabs.review-folder": "Review docs in Plannotator", "cockpit-tabs.key-annotate": "Annotations panel", "cockpit-tabs.key-home": "Home panel", "cockpit-tabs.key-inbox": "Inbox panel", "cockpit-tabs.go-blocked": "Go to the agent that needs you", "terminal.select_all": "Select all", "terminal.search": "Find in terminal", "terminal.copy": "Copy", "terminal.paste": "Paste", "terminal.paste_image": "Paste image", "terminal.scroll": "Scroll",
+  "cockpit-tabs.sidebar": "Sidebar: rail or full", "cockpit-tabs.center": "Centered layout", "cockpit-tabs.key-review": "Review panel", "cockpit-tabs.annotate": "Annotate selection", "cockpit-tabs.review-last": "Review last reply in Plannotator", "cockpit-tabs.review-folder": "Review docs in Plannotator", "cockpit-tabs.key-annotate": "Annotations panel", "cockpit-tabs.key-home": "Home panel", "cockpit-tabs.key-inbox": "Inbox panel", "cockpit-tabs.go-blocked": "Go to the agent that needs you", "terminal.select_all": "Select all", "terminal.search": "Find in terminal", "terminal.copy": "Copy", "terminal.paste": "Paste", "terminal.paste_image": "Paste image", "terminal.scroll": "Scroll",
   "window.minimize": "Minimize", "window.maximize": "Maximize",
 };
 function about(action) {
