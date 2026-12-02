@@ -92,8 +92,16 @@ const TREE = [
   { key: "b", label: "Sidebar: rail or full", run: [["cockpit-tabs.sidebar"]] },
   { key: "B", label: "Hide or show the sidebar", run: [["cockpit-tabs.sidebar-hide"]] },
   { key: "e", label: "Toggle right panel", run: [["layout.toggle", { id: "panel" }]] },
+  { key: "z", label: "Centered layout", run: tabs("center") },
   { key: "?", label: "All shortcuts", help: true },
 ];
+
+// The list is as tall as the biggest level (two columns of 30px rows), the same at every level so the
+// popup doesn't jump as you go into a group. It used to be a fixed 300px, which hid the last keys.
+function listHeight(items = TREE) {
+  const shown = items;
+  return Math.max(Math.ceil(shown.length / 2) * 30, ...shown.filter((i) => i.items).map((i) => listHeight(i.items)));
+}
 
 // Every leader chord, flat, for the help list: ["t", "n"] with its label.
 function chords(items = TREE, prefix = [], group = "") {
@@ -116,7 +124,7 @@ const ABOUT = {
   "space.new": "New space", "space.next": "Next space", "space.prev": "Previous space", "space.select": "Go to space", "space.rename": "Rename space", "space.close": "Close space",
   "agent.next": "Next agent", "agent.prev": "Previous agent", "layout.switch": "Switch layout", "layout.toggle": "Toggle", "layout.select": "Show panel", "layout.show": "Show", "layout.hide": "Hide",
   "mod.open": "Open", "cockpit-leader.pass": "Send Ctrl+B to the terminal", "mod.open:cockpit-picker": "Quick switcher", "mod.open:cockpit-leader": "Leader keys",
-  "cockpit-tabs.sidebar": "Sidebar: rail or full", "cockpit-tabs.key-review": "Review panel", "cockpit-tabs.annotate": "Annotate selection", "cockpit-tabs.review-last": "Review last reply in Plannotator", "cockpit-tabs.review-folder": "Review docs in Plannotator", "cockpit-tabs.key-annotate": "Annotations panel", "cockpit-tabs.key-home": "Home panel", "cockpit-tabs.key-inbox": "Inbox panel", "cockpit-tabs.go-blocked": "Go to the agent that needs you", "terminal.select_all": "Select all", "terminal.search": "Find in terminal", "terminal.copy": "Copy", "terminal.paste": "Paste", "terminal.paste_image": "Paste image", "terminal.scroll": "Scroll",
+  "cockpit-tabs.sidebar": "Sidebar: rail or full", "cockpit-tabs.center": "Centered layout", "cockpit-tabs.key-review": "Review panel", "cockpit-tabs.annotate": "Annotate selection", "cockpit-tabs.review-last": "Review last reply in Plannotator", "cockpit-tabs.review-folder": "Review docs in Plannotator", "cockpit-tabs.key-annotate": "Annotations panel", "cockpit-tabs.key-home": "Home panel", "cockpit-tabs.key-inbox": "Inbox panel", "cockpit-tabs.go-blocked": "Go to the agent that needs you", "terminal.select_all": "Select all", "terminal.search": "Find in terminal", "terminal.copy": "Copy", "terminal.paste": "Paste", "terminal.paste_image": "Paste image", "terminal.scroll": "Scroll",
   "window.minimize": "Minimize", "window.maximize": "Maximize",
 };
 function about(action) {
@@ -267,7 +275,7 @@ export default class Leader extends View {
         .children(crumbs.map((c, i) => h_flex().gap(6).items_center().child(this.cap(t, c, i === 0)).when(i < crumbs.length - 1, (el) => el.child(div().text_color(t.dim).child("›")))))
         .child(div().flex_1())
         .child(div().text_size(11).text_color(t.dim).child(this.path.length ? "⌫ back · Esc close" : "Esc close")))
-      .child(v_flex().id("lead-list").h(300).flex_none().overflow_y_scrollbar()
+      .child(v_flex().id("lead-list").h(listHeight()).flex_none().overflow_y_scrollbar()
         .child(h_flex().flex_wrap().w_full().children(items.map(col))))
       .child(div().text_size(11).text_color(t.dim).child("Ctrl+B again sends Ctrl+B to the terminal"));
   }

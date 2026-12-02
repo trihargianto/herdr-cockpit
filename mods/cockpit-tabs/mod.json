@@ -4,5 +4,12 @@
   "cloned_from": {
     "name": "tabs",
     "version": "0.1.14"
-  }
+  },
+  "palette": [
+    {
+      "title": "Toggle centered layout",
+      "command": "cockpit-tabs.center",
+      "words": "zen focus center width"
+    }
+  ]
 }

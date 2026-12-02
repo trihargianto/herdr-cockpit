@@ -105,6 +105,15 @@
           "gap": 12,
           "children": [
             {
+              "id": "gutter-l",
+              "type": "row",
+              "hidden": true,
+              "size": {
+                "weight": 1
+              },
+              "children": []
+            },
+            {
               "id": "main",
               "type": "block",
               "content": {
@@ -131,7 +140,19 @@
                     "reveal": "always"
                   }
                 }
+              },
+              "size": {
+                "weight": 5
               }
+            },
+            {
+              "id": "gutter-r",
+              "type": "row",
+              "hidden": true,
+              "size": {
+                "weight": 1
+              },
+              "children": []
             },
             {
               "id": "panel",
@@ -296,6 +317,17 @@
               ],
               "gap": 12,
               "resizable": true
+            },
+            {
+              "id": "panel-rail",
+              "type": "block",
+              "size": {
+                "px": 46
+              },
+              "resizable": false,
+              "content": {
+                "mod": "cockpit-panel-menu"
+              }
             }
           ]
         },
