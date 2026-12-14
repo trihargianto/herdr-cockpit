@@ -30,7 +30,11 @@ function find(node, id) {
 }
 
 // The sidebar's rail goes by its width: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+// While the sidebar grows or shrinks to show or hide, its content keeps the mode it had (cockpit-tabs sets the freeze).
+const narrow = () => {
+  const frozen = shared("cockpit.freeze.sidebar");
+  return frozen ? frozen.mode === "rail" : (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+};
 
 // Agents prefix titles with a status glyph; keep a leading ~ or / of a path.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}~/]+/u, "").trim();
@@ -74,6 +78,8 @@ function characterFor(address, hero) {
 }
 
 const characterName = (hero) => hero[0].toUpperCase() + hero.slice(1);
+// The agent itself, in one word: "Claude Code" reads Claude, "Codex" stays Codex.
+const agentName = (a) => (a.program?.name ?? "Agent").trim().split(/\s+/)[0];
 
 function portrait(a, size, hero) {
   const base = `mods/cockpit-dashboard/fellowship/${hero}`;
@@ -296,7 +302,7 @@ export default class Dashboard extends View {
     const pane = ctx.panes.get(a.pane);
     const name = this.title(a, tab);
     const hero = characterFor(a.address, ctx.cast[a.address]);
-    const character = characterName(hero);
+    const character = agentName(a);
     const spaceName = ctx.all ? a.space_name : null;
     // The Spaces list already shows each space's branch: only say it when it differs.
     const branch = pane?.branch && pane.branch !== ctx.spaceBranch.get(a.space) ? pane.branch : null;
@@ -449,21 +455,16 @@ export default class Dashboard extends View {
     this.nav.clamp(sorted.length);
     const kbd = this.nav.focused();
     const keyed = kbd ? sorted[this.nav.sel]?.address : null;
-    return v_flex().id("agents-rail")
-      .track_focus(this.nav.handle).on_mouse_down("left", () => this.nav.focus()).on_key_down((e, cx) => this.onKey(e, cx)).size_full().min_h(0).bg(t.chrome).items_center().gap(4).py(8).overflow_y_scrollbar()
-      .child(div().id("rail-expand").w(32).h(24).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer()
-        .tooltip("Unfold the sidebar (Cmd+B)").accessibility_label("Unfold the sidebar")
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.bg(t.selected))
-        .on_click(() => run("cockpit-tabs.sidebar"))
-        .child(svg("mods/cockpit-workspace-chrome/chevron-right.svg").size(13)))
-      .when(!sorted.length, (el) => el.child(div().id("rail-empty").w(32).h(24).flex().items_center().justify_center().text_color(t.dim).tooltip("No agents running").child("–")))
+    return v_flex().id("agents-rail").border_t(1).border_color(t.border)
+      .track_focus(this.nav.handle).on_mouse_down("left", () => this.nav.focus()).on_key_down((e, cx) => this.onKey(e, cx)).size_full().min_h(0).bg(t.chrome).items_center().gap(6).py(10).overflow_y_scrollbar()
+      .when(!sorted.length, (el) => el.child(div().id("rail-empty").w(40).h(24).flex().items_center().justify_center().text_color(t.dim).tooltip("No agents running").child("–")))
       .children(sorted.map((a) => {
         const used = this.context.get(a.address);
         const title = clean(a.title) || a.program?.name || "Agent";
         const hero = characterFor(a.address, cast[a.address]);
         const status = LABELS[a.status] ?? a.status;
-        const details = [characterName(hero), title, status, used === undefined ? null : `Context ${used}% used`].filter(Boolean);
-        return v_flex().id(`rail-${a.address}`).w(32).py(5).gap(4).flex_none().items_center().rounded(7)
+        const details = [agentName(a), title, status, used === undefined ? null : `Context ${used}% used`].filter(Boolean);
+        return h_flex().id(`rail-${a.address}`).px(6).py(6).gap(4).flex_none().items_center().rounded(10)
           .cursor_pointer().tooltip([a.address, ...details].join(" · "))
           .accessibility_label(`${details.join(", ")}. Go to it`)
           .when(a.focused, (el) => el.bg(t.selected))
@@ -471,12 +472,21 @@ export default class Dashboard extends View {
           .when(a.status === "idle" && !a.focused, (el) => el.opacity(0.55))
           .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected))
           .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(portrait(a, 24, hero))
+          .child(portrait(a, 28, hero))
           .child(this.mark(t, a.status, 10));
       }));
   }
 
-  render() {
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.sidebar).
+  render(cx) {
+    const frozen = shared("cockpit.freeze.sidebar");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-dashboard").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).left(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     const t = theme();
     const now = Date.now();
     const everyone = agents();

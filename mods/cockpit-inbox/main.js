@@ -5,7 +5,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, run, hc, theme, settings, layout, props, nextCommand } from "herdr";
+import { shared, agents, spaces, run, hc, theme, settings, layout, props, nextCommand } from "herdr";
 import { Nav, footer } from "./nav.js";
 
 const ICONS = "mods/cockpit-workspace-chrome";
@@ -243,7 +243,16 @@ export default class Inbox extends View {
           .child(this.button(t, "inbox-peek", "Peek", () => run("terminal.peek", { terminal: a.address }))))));
   }
 
-  render() {
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.panel).
+  render(cx) {
+    const frozen = shared("cockpit.freeze.panel");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-inbox").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).right(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     const t = theme();
     const now = Date.now();
     const tabs = new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab]));

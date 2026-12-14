@@ -7,6 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, layout, settings, openOverlay } from "herdr";
+import { isNewPane } from "./enter.js";
 
 // Match the first visible tab frame, including the active child of a stack.
 function paneFrame(node) {
@@ -36,7 +37,12 @@ function folder(cwd) {
 }
 
 export default class Pane extends View {
-  init() { this.hovered = false; this.copied = null; }
+  init() {
+    this.hovered = false; this.copied = null;
+    // A pane that was just added fades its header in. Tab switches and restarts don't.
+    this.fresh = isNewPane(panes().map((p) => p.pane), props()?.pane);
+    this.shown = !this.fresh;
+  }
 
   me() {
     return panes().find((p) => p.pane === props()?.pane);
@@ -86,6 +92,10 @@ export default class Pane extends View {
     const t = theme();
     const p = this.me();
     if (!p) return div();
+    if (!this.shown && !this.queued) {
+      this.queued = true;
+      cx.timer.after(16, (c) => { this.shown = true; c.notify(); });
+    }
     const name = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
@@ -93,6 +103,8 @@ export default class Pane extends View {
     const bottom = paneFrame(layout())?.header?.position === "bottom";
     return h_flex()
       .id(`pane-head-${pane}`)
+      .opacity(this.shown ? 1 : 0)
+      .when(this.fresh, el => el.transition("opacity", { duration: 180, easing: "ease-out" }))
       .size_full()
       .px(10)
       .gap(8)

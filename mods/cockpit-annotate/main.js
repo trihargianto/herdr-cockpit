@@ -485,7 +485,17 @@ export default class Annotate extends View {
         [["s", "send"], ["x", "mark"], ["p", "paste"], ["t", "to"], ["↵", "go to source"], ["e", "edit"], ["dd", "delete"], ["yy", "copy"], ["a", "all spaces"], ["u", "cancel queued"]], this.nav.help)));
   }
 
-  render() {
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.panel).
+  render(cx) {
+    if (this.dialog) return this.renderBody(cx);
+    const frozen = shared("cockpit.freeze.panel");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-annotate").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).right(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     return this.dialog ? this.renderDialog() : this.renderPanel();
   }
 }

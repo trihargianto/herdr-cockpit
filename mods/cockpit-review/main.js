@@ -6,7 +6,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { exec, focused, panes, spaces, terminals, run, theme, window, settings, layout, props, nextCommand } from "herdr";
+import { shared, exec, focused, panes, spaces, terminals, run, theme, window, settings, layout, props, nextCommand } from "herdr";
 import { Nav, footer } from "./nav.js";
 
 const ICONS = "mods/cockpit-workspace-chrome";
@@ -327,7 +327,16 @@ export default class Review extends View {
       .when(Boolean(extra), (el) => el.child(div().flex_1()).child(extra));
   }
 
-  render() {
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.panel).
+  render(cx) {
+    const frozen = shared("cockpit.freeze.panel");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-review").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).right(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     const t = theme();
     const r = this.repo;
     const kbd = this.nav.focused();

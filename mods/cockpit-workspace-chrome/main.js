@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, updates, layout, spaces } from "herdr";
+import { theme, run, props, window, updates, layout, spaces, shared } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -12,7 +12,11 @@ function find(node, id) {
 }
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+// While the sidebar grows or shrinks to show or hide, its content keeps the mode it had (cockpit-tabs sets the freeze).
+const narrow = () => {
+  const frozen = shared("cockpit.freeze.sidebar");
+  return frozen ? frozen.mode === "rail" : (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+};
 
 export default class WorkspaceChrome extends View {
   button(id, label, action, tip) {
@@ -22,7 +26,16 @@ export default class WorkspaceChrome extends View {
       .hover(s => s.bg(t.hover).text_color(t.foreground)).active(s => s.bg(t.selected))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label);
   }
-  render() {
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.sidebar).
+  render(cx) {
+    const frozen = shared("cockpit.freeze.sidebar");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-workspace-chrome").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).left(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     const t = theme();
     const collapsed = narrow();
     if (props()?.footer) {
@@ -39,12 +52,15 @@ export default class WorkspaceChrome extends View {
           .when(Boolean(updates().app.ready), el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)))
         .child(row("machine", "plus", "Add machine", true, () => run("mod.open", { name: "machine-add" })));
     }
-    return h_flex().size_full().bg(t.chrome).pl(collapsed ? 6 : 14).pr(10).gap(4).items_center().text_size(13.5)
-      .when(window()?.platform === "macos" && !window()?.fullscreen && !collapsed, el => el.pl(76))
-      .when(!collapsed, el => el.child(h_flex().flex_1().min_w(0).gap(8).items_center().child(image("frame/welcome/herdr.png").size(20).rounded(5)).child(div().id("brand-space").flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground)
+    // On macOS the fold button sits right after the traffic lights in both states, so it never moves
+    // between the full sidebar and the rail (the rail is wide enough to hold both).
+    const mac = window()?.platform === "macos" && !window()?.fullscreen;
+    const toggle = () => this.button("sidebar-toggle", svg("mods/cockpit-workspace-chrome/sidebar.svg").size(15), () => run("cockpit-tabs.sidebar"), collapsed ? "Unfold the sidebar (Cmd+B)" : "Fold to a rail (Cmd+B)");
+    return h_flex().size_full().bg(t.chrome).pl(mac ? 76 : collapsed ? 6 : 14).pr(mac && collapsed ? 0 : 10).gap(4).items_center().text_size(13.5)
+      .when(mac, el => el.child(toggle()))
+      .when(!collapsed, el => el.child(h_flex().flex_1().min_w(0).gap(8).items_center().when(mac, e => e.pl(4)).child(image("frame/welcome/herdr.png").size(20).rounded(5)).child(div().id("brand-space").flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground)
         .tooltip(spaces().find((s) => s.active)?.name ?? "Herdr").child(spaces().find((s) => s.active)?.name ?? "Herdr"))))
       .when(!collapsed, el => el.child(this.button("search", svg("mods/cockpit-workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "cockpit-picker" }), "Quick switcher (Cmd+P)")))
-      // On the macOS rail the traffic lights fill the row; the agents list's » unfolds it.
-      .when(!(collapsed && window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/cockpit-workspace-chrome/sidebar.svg").size(15), () => run("cockpit-tabs.sidebar"), "Fold to a rail (Cmd+B)")));
+      .when(!mac, el => el.child(toggle()));
   }
 }

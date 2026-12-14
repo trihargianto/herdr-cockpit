@@ -9,7 +9,7 @@
 
 import { View, div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, hc, exec, home, layout, run, settings, theme, window as win, props, nextCommand } from "herdr";
+import { shared, agents, terminals, hc, exec, home, layout, run, settings, theme, window as win, props, nextCommand } from "herdr";
 import { Nav, footer } from "./nav.js";
 
 const ASSET = "mods/cockpit-talk";
@@ -583,7 +583,16 @@ export default class AgentTalk extends View {
           .child("Clear")));
   }
 
-  render() {
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.panel).
+  render(cx) {
+    const frozen = shared("cockpit.freeze.panel");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-talk").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).right(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     const t = theme();
     const W = this.size ? Math.max(220, this.size.width) : null;
     const kbd = this.nav.focused();

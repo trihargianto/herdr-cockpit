@@ -619,7 +619,16 @@ export default class Projects extends View {
         this.primary(t, "projects-confirm", n ? `Add ${n} ${n === 1 ? "project" : "projects"}` : "Tick folders to add", (cx) => this.confirmAdd(cx), { grow: true, off: !n })));
   }
 
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.panel).
   render(cx) {
+    const frozen = shared("cockpit.freeze.panel");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-projects").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).right(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody(cx) {
     const t = theme();
     return div().id("projects-root").size_full().track_focus(this.handle)
       // A click anywhere in the panel gives it the keyboard (rows still do their own thing).

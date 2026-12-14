@@ -18,7 +18,11 @@ function find(node, id) {
 }
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+// While the sidebar grows or shrinks to show or hide, its content keeps the mode it had (cockpit-tabs sets the freeze).
+const narrow = () => {
+  const frozen = shared("cockpit.freeze.sidebar");
+  return frozen ? frozen.mode === "rail" : (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+};
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -37,6 +41,8 @@ const SPACE_EMOJIS = [
 ];
 const EMOJI_KEY = "cockpit.space-emojis";
 const TERM_ROW = 26, TAB_ROW = 24;
+// Pointer feedback for a frequent disclosure. Opacity keeps the rows in place.
+const DISCLOSURE_FADE = { duration: 120, easing: "ease-out" };
 const tabName = (tab) => (tab.named ? tab.name : `Tab ${tab.index}`);
 function treeLine(color, midpoint, continues) {
   const stroke = () => div().absolute().top(0).left(0).border_color(color);
@@ -69,7 +75,7 @@ function spaceEmojis(spaces, saved, settled) {
   }
   return icons;
 }
-const RAIL_CELL = 32;
+const RAIL_CELL = 40;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
@@ -369,7 +375,8 @@ export default class Spaces extends View {
   }
 
   // Shows or hides a space's terminals under it.
-  toggleOpen(id, cx) {
+  toggleOpen(id, cx, pointer = false) {
+    this.instantDisclosure = pointer ? null : id;
     if (this.open.has(id)) this.open.delete(id); else this.open.add(id);
     try { localStorage.setItem("spaces.open", JSON.stringify([...this.open])); } catch {}
     cx.notify();
@@ -401,9 +408,9 @@ export default class Spaces extends View {
     }
     const draw = (r) => {
       this.drawn.push(r.w);
-      if (collapsed) return this.compact(r, t);
       const project = projects.get(r.g?.repo) ?? r.w;
       const emoji = split(r.w.name).emoji ?? split(project.name).emoji ?? this.emojis[project.id];
+      if (collapsed) return this.compact({ ...r, emoji }, t);
       return this.row({ ...r, emoji }, t);
     };
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
@@ -487,31 +494,93 @@ export default class Spaces extends View {
     return null;
   }
 
+  hoverClose(kind, id, inside, cx) {
+    const row = `${kind}-${id}`;
+    if (inside && this.hoveredClose !== row) this.hoveredClose = row;
+    else if (!inside && this.hoveredClose === row) this.hoveredClose = null;
+    else return;
+    cx.notify();
+  }
+
+  stopRowRelease(cx) {
+    cx.stop_propagation();
+    if (this.pressed === null) return;
+    this.pressed = this.over = null;
+    cx.notify();
+  }
+
+  closeButton(kind, id, name, t) {
+    const label = `Close ${kind} ${name}`;
+    const hovered = this.hoveredClose === `${kind}-${id}`;
+    const close = (cx) => {
+      cx.stop_propagation();
+      run(`${kind}.close`, { id });
+    };
+    return div().id(`close-${kind}-${id}`).role("button").tab_stop(true)
+      .size(20).flex_none().flex().items_center().justify_center().rounded(4)
+      .text_color(hovered ? t.dim : "#00000000").cursor_pointer().tooltip(label).accessibility_label(label)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .focus((s) => s.bg(t.selected).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_mouse_up("left", (_e, cx) => this.stopRowRelease(cx))
+      .on_click((_e, cx) => close(cx))
+      .on_key_down((e, cx) => {
+        if (e.key === "enter" || e.key === "space") close(cx);
+      })
+      .child(svg("mods/cockpit-pane/close.svg").size(11));
+  }
+
+  disclosure(r, t, open, animate) {
+    const { w } = r;
+    const glyph = (direction, visible) => div().id(`disclosure-${w.id}-${direction}`)
+      .absolute().inset_0().flex().items_center().justify_center().opacity(visible ? 1 : 0)
+      .when(animate, (el) => el.transition("opacity", DISCLOSURE_FADE))
+      .child(svg(`mods/cockpit-workspace-chrome/chevron-${direction}.svg`).size(11));
+    const label = `${open ? "Hide" : "Show"} tabs and terminals`;
+    return div().id(`space-toggle-${w.id}`).relative().size(16).flex_none().rounded(4)
+      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .active((s) => s.bg(t.selected).text_color(t.foreground))
+      .tooltip(label).accessibility_label(`${label} of ${w.name}`)
+      // Pressing the disclosure must not start a drag or select the space underneath.
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.toggleOpen(w.id, cx, true); })
+      .on_mouse_up("left", (_e, cx) => this.stopRowRelease(cx))
+      .child(glyph("right", !open))
+      .child(glyph("down", open));
+  }
+
   // A space and, when expanded, the terminals inside it.
   row(r, t) {
     const { w } = r;
     const kids = this.terminalsOf(w);
-    const open = this.open.has(w.id) && kids.length > 0;
-    const toggle = (cx) => this.toggleOpen(w.id, cx);
-    const box = this.rowBox(r, t, { count: kids.length, open, toggle });
-    if (!open) return box;
+    const hasChildren = w.tabs.length > 0 || kids.length > 0;
+    const open = this.open.has(w.id) && hasChildren;
+    const animate = this.instantDisclosure !== w.id;
+    const box = this.rowBox(r, t, { hasChildren, open, animate });
+    const block = v_flex().id(`space-block-${w.id}`).flex_none().child(box);
+    const details = v_flex().id(`space-details-${w.id}`).ml(r.tree ? 40 : 18).min_w(0)
+      .opacity(open ? 1 : 0)
+      .when(animate, (el) => el.transition("opacity", DISCLOSURE_FADE));
+    // Keep the wrapper mounted so the next pointer reveal fades in from zero.
+    if (!open) return block.child(details);
     // Space, then its tabs, then their terminals, each level inside a guide line (as in the Panes panel).
-    const groups = [];
+    const groups = new Map(w.tabs.map((tab) => [tab.id, { key: tab.id, tab, items: [] }]));
     for (const k of kids) {
       const key = k.tab.id ?? k.tab.name;
-      const g = groups.find((x) => x.key === key) ?? (groups.push({ key, tab: k.tab, items: [] }), groups.at(-1));
-      g.items.push(k);
+      if (!groups.has(key)) groups.set(key, { key, tab: k.tab, items: [] });
+      groups.get(key).items.push(k);
     }
-    this.measure += kids.length * TERM_ROW + groups.length * TAB_ROW;
-    return v_flex().id(`space-block-${w.id}`).flex_none().child(box)
-      .child(v_flex().ml(r.tree ? 40 : 18).min_w(0).children(groups.map((g, index) => v_flex()
+    this.measure += kids.length * TERM_ROW + groups.size * TAB_ROW;
+    return block.child(details.children([...groups.values()].map((g, index) => v_flex()
         .id(`space-tab-${w.id}-${g.key}`).relative().pl(6).flex_none().min_w(0)
-        .child(treeLine(t.input, TAB_ROW / 2, index < groups.length - 1))
-        .child(div().h(TAB_ROW).px(7).flex().items_center().text_size(11.5).text_color(t.dim).tooltip(tabName(g.tab))
-          .child(div().truncate().child(tabName(g.tab))))
-        .child(v_flex().ml(8).min_w(0).children(g.items.map((k, index) => div().relative().pl(6)
+        .child(treeLine(t.input, TAB_ROW / 2, index < groups.size - 1))
+        .child(h_flex().id(`space-tab-title-${w.id}-${g.key}`).h(TAB_ROW).pl(7).pr(8).gap(5)
+          .items_center().text_size(11.5).text_color(t.dim).tooltip(tabName(g.tab))
+          .when(Boolean(g.tab.id), (el) => el.on_hover((inside, cx) => this.hoverClose("tab", g.tab.id, inside, cx)))
+          .child(div().flex_1().min_w(0).truncate().child(tabName(g.tab)))
+          .when(Boolean(g.tab.id), (el) => el.child(this.closeButton("tab", g.tab.id, tabName(g.tab), t))))
+        .when(g.items.length > 0, (el) => el.child(v_flex().ml(8).min_w(0).children(g.items.map((k, index) => div().relative().pl(6)
           .child(treeLine(t.input, TERM_ROW / 2, index < g.items.length - 1))
-          .child(this.terminalRow(w, k, t))))))));
+          .child(this.terminalRow(w, k, t)))))))));
   }
 
   // Every live terminal of a space, in tab order: the ones with a pane, and the ones without
@@ -564,7 +633,8 @@ export default class Spaces extends View {
       .when(Boolean(task), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).tooltip(task).child(task)));
   }
 
-  rowBox({ w, i, g, tree, emoji }, t, { count, open, toggle }) {
+  rowBox(r, t, { hasChildren, open, animate }) {
+    const { w, i, g, tree, emoji } = r;
     const tail = g ? this.detail(g, tree, w.name) : "";
     this.measure += rowHeight({ tree, detail: Boolean(tail) });
     const { text } = split(w.name);
@@ -585,6 +655,7 @@ export default class Spaces extends View {
       .accessibility_label(`${w.name}${tail ? `, ${tail}` : ""}${state ? `, ${state.count} ${state.status === "blocked" ? "need you" : state.status}` : ""}. Switch to space ${i + 1}`)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)))
+      .on_hover((inside, cx) => this.hoverClose("space", w.id, inside, cx))
       // The keyboard's row: an accent ring, so it reads apart from the space you're in.
       .when(this.kbd && this.drawn[this.nav.sel]?.id === w.id, (el) => el.border_1().border_color(t.accent))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
@@ -622,14 +693,8 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.pl(22))
-          .when(count === 0, el => el.child(div().size(16).flex_none()))
-          .when(count > 0, el => el.child(div().id(`space-toggle-${w.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4)
-            .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .tooltip(open ? "Hide terminals" : `Show ${count} terminal${count === 1 ? "" : "s"}`)
-            .accessibility_label(`${open ? "Hide" : "Show"} terminals of ${w.name}`)
-            // Pressing it must not start a drag or select the space underneath.
-            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); toggle(cx); })
-            .child(svg(`mods/cockpit-workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11))))
+          .when(!hasChildren, el => el.child(div().size(16).flex_none()))
+          .when(hasChildren, el => el.child(this.disclosure(r, t, open, animate)))
           .child(h_flex().relative().size(18).flex_none().items_center().justify_center()
             .text_size(12).child(emoji ?? "🌱")
             .when(Boolean(tree), el => el.child(svg("mods/cockpit-workspace-chrome/branch.svg")
@@ -638,37 +703,54 @@ export default class Spaces extends View {
             .child(div().truncate().text_color(t.foreground).child(text))
             .when(Boolean(tail), el => el.child(div().text_size(11.5).text_color(t.dim).truncate().child(tail))))
           .child(h_flex().flex_none().gap(5).items_center().text_size(11.5)
-            .when(g?.ahead > 0, (el) => el.child(div().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
             .when(g?.behind > 0, (el) => el.child(div().text_color(t.ansi1).child(`\u2193${g.behind}`)))
             .when(state?.count > 1 && Boolean(mark), (el) => el.child(div().text_color(t.dim).child(String(state.count))))
             .when(Boolean(mark), (el) => el.child(mark))
             // Always shown: ctrl-1 to ctrl-9 select the space at that position.
-            .when(i < 9, (el) => el.child(div().w(20).flex_none().text_size(11).text_right().text_color(on ? t.muted : t.dim).child(`\u2303${i + 1}`)))),
+            .when(i < 9, (el) => el.child(div().w(20).flex_none().text_size(11).text_right().text_color(on ? t.muted : t.dim).child(`\u2303${i + 1}`)))
+            // Only while the row is hovered, so the key sits flush right the rest of the time.
+            .when(this.hoveredClose === `space-${w.id}`, (el) => el.child(this.closeButton("space", w.id, w.name, t)))),
       );
   }
 
-  compact({ w, i }, t) {
+  // A space on the rail: its emoji beside its ^1-^9 key in a rounded tile (as in the full list), a dot for agent state, and
+  // the current space marked with a ring. The name, branch and key stay in the tooltip.
+  compact({ w, i, emoji }, t) {
+    const dot = tone(t, w.status);
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
-      .w(RAIL_CELL)
-      .h(26)
-      .rounded(6)
+      .w(64)
+      .h(34).gap(4)
+      .rounded(10)
       .justify_center()
       .items_center()
+      .border_1()
+      .border_color(w.active ? t.accent : t.chrome)
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)))
-      .when(this.kbd && this.drawn[this.nav.sel]?.id === w.id, (el) => el.border_1().border_color(t.accent))
+      .when(this.kbd && this.drawn[this.nav.sel]?.id === w.id, (el) => el.border_color(t.foreground))
       .cursor_pointer()
-      .tooltip([w.name, w.branch, { blocked: "needs you", done: "done", working: "working" }[w.status], i < 9 ? `\u2303${i + 1}` : null].filter(Boolean).join(" · "))
+      .tooltip([w.name, w.branch, { blocked: "needs you", done: "done", working: "working" }[w.status], i < 9 ? `\u2303${i + 1}` : null].filter(Boolean).join(" \u00b7 "))
       .accessibility_label(`${w.name}${w.active ? ", current space" : ""}${w.status === "blocked" ? ", needs you" : ""}`)
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .child(div().text_size(17).child(emoji ?? "\ud83c\udf31"))
+      .when(i < 9, (el) => el.child(div().text_size(10).text_color(w.active ? t.muted : t.dim).child(`\u2303${i + 1}`)))
+      .when(Boolean(glyph(w.status)), (el) => el.child(div().absolute().top(2).right(5).text_size(10).text_color(dot).child(glyph(w.status)))));
   }
 
-  render() {
+
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.sidebar).
+  render(cx) {
+    const frozen = shared("cockpit.freeze.sidebar");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-spaces").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).left(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     const t = theme();
     const collapsed = narrow();
     const sp = spaces();

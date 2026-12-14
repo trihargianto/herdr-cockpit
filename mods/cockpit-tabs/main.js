@@ -6,6 +6,8 @@ import { LEFT_DEFAULT, LEFT_RAIL_BELOW, responsiveSidebars } from "./responsive.
 import * as fs from "fs/promises";
 import { KEY as ANNOTATIONS, notesOf, newId, clip, dialogHeight, message, queue, unqueue, remove, queuedByTarget, ready, lastReply, reviewMessage } from "./annolib.js";
 
+const SLIVER = 4;
+
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -96,26 +98,26 @@ export default class Tabs extends View {
     else if (c === "refresh-mrs") this.feed.mrs(cx, true);
     else if (c === "panel") this.showPanel("mrs");
     else if (c.startsWith("show-")) this.showPanel(c.slice(5));
-    else if (c.startsWith("toggle-")) this.showPanel(c.slice(7), true);
+    else if (c.startsWith("toggle-")) this.showPanel(c.slice(7), true, cx);
     // From the keyboard: open and take the keyboard, or close when it's already open.
     else if (c.startsWith("key-")) this.keyPanel(c.slice(4), cx);
-    else if (c === "sidebar") this.toggleRail();
+    else if (c === "sidebar") this.toggleRail(cx);
     else if (c === "right-toggle") {
       this.manualSidebar("rightHidden");
-      run("layout.toggle", { id: "panel" });
+      this.toggleBlock("panel", cx);
     }
     else if (c === "settings") run("mod.open", { name: "cockpit-settings" });
     else if (c === "prefs-changed") this.settle();
     // `q` in a panel: close it (or just the lower half) and give the keyboard back to the pane.
     else if (c === "close-panel" || c === "close-lower") {
       if (c === "close-panel") this.manualSidebar("rightHidden");
-      run("layout.hide", { id: c === "close-panel" ? "panel" : "panel-lower" });
+      if (c === "close-panel") this.toggleBlock("panel", cx, "hide"); else run("layout.hide", { id: "panel-lower" });
       const pane = focused()?.pane;
       if (pane) run("pane.focus", { pane });
     }
     else if (c === "sidebar-hide") {
       this.manualSidebar("left");
-      run("layout.toggle", { id: "sidebar" });
+      this.toggleBlock("sidebar", cx);
     }
     else if (c === "center") this.toggleCenter();
     else if (c.startsWith("lower-")) this.toggleLower(c.slice(6), cx);
@@ -418,29 +420,84 @@ export default class Tabs extends View {
   }
 
   railWidth() {
-    return window()?.platform === "macos" ? 76 : 44;
+    // macOS: the traffic lights and a gap (76) plus the fold button, so the button keeps its place.
+    return window()?.platform === "macos" ? 104 : 60;
   }
 
   // The sidebar between its rail and the width it had. A hidden sidebar comes back first.
-  toggleRail() {
+  // Herdr animates nothing in a layout, so a column is walked to its width one step per frame (ease-out,
+  // ~200ms, the last step exact). `done` runs after the last step. A column mid-move ignores new presses.
+  walk(id, from, to, cx, done) {
+    this.moving ??= new Set();
+    if (from === to) { run("layout.resize", { id, px: to }); done?.(); return; }
+    this.moving.add(id);
+    const start = Date.now(), total = 200;
+    const step = () => {
+      const p = Math.min(1, (Date.now() - start) / total);
+      const eased = 1 - Math.pow(1 - p, 3);
+      run("layout.resize", { id, px: p >= 1 ? to : Math.round(from + (to - from) * eased) });
+      if (p < 1) { cx.timer.after(16, step); return; }
+      this.moving.delete(id);
+      done?.();
+    };
+    step();
+  }
+
+  // While a column moves, its content keeps one width (the widest it gets) and the column clips it.
+  hold(id, widest) {
+    setShared(`cockpit.freeze.${id}`, { mode: widest < LEFT_RAIL_BELOW ? "rail" : "full", width: widest });
+  }
+  release(id, cx) { cx.timer.after(60, () => setShared(`cockpit.freeze.${id}`, null)); }
+
+  foldTo(from, to, cx) {
+    this.hold("sidebar", Math.max(from, to));
+    this.walk("sidebar", from, to, cx, () => this.release("sidebar", cx));
+  }
+
+  // Shows or hides the sidebar or side panel by growing or shrinking its column, so the terminal moves
+  // with it. A hidden block comes back from a sliver to the width it had; a shown one shrinks to the
+  // sliver, is hidden, and gets its width back (unseen) for next time.
+  toggleBlock(id, cx, want) {
+    if (this.moving?.has(id)) return;
+    const node = find(layout(), id);
+    if (!node) return;
+    const show = want ? want === "show" : Boolean(node.hidden);
+    if (show !== Boolean(node.hidden)) return;
+    const full = node.size?.px ?? (id === "sidebar" ? LEFT_DEFAULT : 320);
+    this.hold(id, full);
+    if (show) {
+      run("layout.resize", { id, px: SLIVER });
+      run("layout.show", { id });
+      this.walk(id, SLIVER, full, cx, () => this.release(id, cx));
+    } else {
+      this.walk(id, full, SLIVER, cx, () => {
+        run("layout.hide", { id });
+        run("layout.resize", { id, px: full });
+        this.release(id, cx);
+      });
+    }
+  }
+
+  toggleRail(cx) {
+    if (this.moving?.has("sidebar")) return;
     const sidebar = find(layout(), "sidebar");
     this.manualSidebar("left");
-    if (sidebar?.hidden) { run("layout.show", { id: "sidebar" }); return; }
+    if (sidebar?.hidden) { this.toggleBlock("sidebar", cx, "show"); return; }
     const width = sidebar?.size?.px ?? LEFT_DEFAULT;
     const narrow = width < LEFT_RAIL_BELOW;
     if (!narrow) setShared("sidebar.width", width);
     setShared("sidebar.collapsed", !narrow);
-    run("layout.resize", { id: "sidebar", px: narrow ? (shared("sidebar.width") ?? LEFT_DEFAULT) : this.railWidth() });
+    this.foldTo(width, narrow ? (shared("sidebar.width") ?? LEFT_DEFAULT) : this.railWidth(), cx);
   }
 
   // Opens a panel in the upper half (a toggle when it's already the one shown and `toggle` is set).
-  showPanel(id, toggle = false) {
+  showPanel(id, toggle = false, cx = null) {
     if (offPanels().includes(id)) { notify({ title: `${NAMES[id] ?? id} is off`, body: "Turn it on in Settings (Ctrl+Space ,).", level: "info", timeout: 3000 }); return; }
     this.manualSidebar("rightHidden");
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
-    if (toggle && panel && !panel.hidden && body?.active === id) { run("layout.hide", { id: "panel" }); return; }
+    if (toggle && panel && !panel.hidden && body?.active === id) { if (cx) this.toggleBlock("panel", cx, "hide"); else run("layout.hide", { id: "panel" }); return; }
     run("layout.select", { stack: "panel-body", child: id });
-    run("layout.show", { id: "panel" });
+    if (cx && panel?.hidden) this.toggleBlock("panel", cx, "show"); else run("layout.show", { id: "panel" });
   }
 
   // Opens a panel (or keeps it open) and gives it the keyboard. Commands reach shown copies only, so

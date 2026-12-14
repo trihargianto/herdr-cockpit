@@ -308,7 +308,16 @@ export default class Ports extends View {
         .child(this.button(t, `port-open-${key}`, "Open", (cx) => cx.open_url(url), { icon: `${OWN}/external.svg`, tip: `Open ${url} (o)` })));
   }
 
-  render() {
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.panel).
+  render(cx) {
+    const frozen = shared("cockpit.freeze.panel");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-ports").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).right(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     const t = theme();
     const now = Date.now();
     const all = this.list ?? [];

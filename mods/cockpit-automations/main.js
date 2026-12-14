@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { exec, appHome, theme, layout, window, nextCommand, run, props, settings } from "herdr";
+import { shared, exec, appHome, theme, layout, window, nextCommand, run, props, settings } from "herdr";
 import { Nav, footer } from "./nav.js";
 import { describeCron } from "./cronword.js";
 
@@ -360,7 +360,16 @@ export default class Automations extends View {
           icon: `${OWN}/trash.svg`, danger: confirming, tip: confirming ? "Click again to delete" : "Delete (dd)" })));
   }
 
-  render() {
+  // While the column grows or shrinks the content keeps one width and is clipped by it, so it is
+  // never squeezed (cockpit-tabs sets cockpit.freeze.panel).
+  render(cx) {
+    const frozen = shared("cockpit.freeze.panel");
+    const el = this.renderBody(cx);
+    return div().id("clip-cockpit-automations").size_full().relative().overflow_hidden()
+      .child(frozen ? el.absolute().top(0).right(0).h_full().w(frozen.width) : el);
+  }
+
+  renderBody() {
     const t = theme();
     const enabled = this.jobs.filter(j => j.enabled).length;
     const failing = this.jobs.filter(j => j.enabled && lastRun(j).kind === "failed").length;
