@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, spaces } from "herdr";
+import { theme, run, props, window, updates, layout, spaces } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -13,15 +13,6 @@ function find(node, id) {
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
-function toggleSidebar() {
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 232) : window()?.platform === "macos" ? 76 : 44 });
-}
 
 export default class WorkspaceChrome extends View {
   button(id, label, action, tip) {
@@ -54,6 +45,6 @@ export default class WorkspaceChrome extends View {
         .tooltip(spaces().find((s) => s.active)?.name ?? "Herdr").child(spaces().find((s) => s.active)?.name ?? "Herdr"))))
       .when(!collapsed, el => el.child(this.button("search", svg("mods/cockpit-workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "cockpit-picker" }), "Quick switcher (Cmd+P)")))
       // On the macOS rail the traffic lights fill the row; the agents list's » unfolds it.
-      .when(!(collapsed && window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/cockpit-workspace-chrome/sidebar.svg").size(15), toggleSidebar, "Fold to a rail (Cmd+B)")));
+      .when(!(collapsed && window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/cockpit-workspace-chrome/sidebar.svg").size(15), () => run("cockpit-tabs.sidebar"), "Fold to a rail (Cmd+B)")));
   }
 }

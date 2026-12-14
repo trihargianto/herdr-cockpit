@@ -1,19 +1,56 @@
 """Publish this workspace to a personal Herdr layout and watch for edits."""
 from pathlib import Path
 import argparse
+from functools import lru_cache
 import hashlib
 import json
+import os
 import shutil
 import subprocess
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home() / '.config/herdr-app'
 STATE = ROOT / '.published.json'
 CONFIG = 'cockpit/config.json'  # where config.json goes, under HOME
+ESTRO_MANIFESTS = {
+    f'mods/{mod}/mod.json' for mod in (
+        'better-changes', 'better-config', 'better-files', 'better-search',
+        'better-sidebar', 'better-tabs', 'branch-issue', 'branch-pr',
+    )
+}
+ESTRO_HELPERS = {'branch-issue': 'herdr-linear', 'branch-pr': 'herdr-pr'}
+EXECUTABLES = {f'mods/{mod}/bin/{binary}' for mod, binary in ESTRO_HELPERS.items()}
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+def published_digest(name, data):
+    if name in ESTRO_MANIFESTS:
+        # Better Config owns the live settings field. Track the rest of the manifest.
+        try:
+            manifest = json.loads(data)
+        except ValueError:
+            return digest(data)
+        if isinstance(manifest, dict):
+            manifest.pop('settings', None)
+            return digest(json.dumps(manifest, sort_keys=True).encode())
+    return digest(data)
+
+@lru_cache(maxsize=len(ESTRO_HELPERS))
+def build_helper(mod, binary, _source_digest):
+    if not shutil.which('go'):
+        raise RuntimeError('Publishing Estro requires Go 1.23 or newer to build its helpers.')
+    with tempfile.TemporaryDirectory() as folder:
+        output = Path(folder) / binary
+        subprocess.run(
+            ['go', 'build', '-buildvcs=false', '-trimpath', '-o', str(output), '.'],
+            cwd=ROOT / 'helpers' / mod,
+            env={**os.environ, 'GOTOOLCHAIN': 'local', 'GOPROXY': 'off'},
+            check=True, timeout=120,
+        )
+        return output.read_bytes()
 
 def panels_off():
     """Panels turned off in Settings: shared "cockpit.prefs".off in Herdr's shared.json."""
@@ -52,6 +89,12 @@ def sources():
             if p.is_file() and not p.name.startswith('.')
             and p.name != 'jsconfig.json' and not p.name.endswith('.d.ts')}
     files['layouts/cockpit.json'] = generate_layout(files['layouts/cockpit.json'].decode(), panels_off())
+    for mod, binary in ESTRO_HELPERS.items():
+        if f'mods/{mod}/mod.json' in files:
+            helper = ROOT / 'helpers' / mod
+            inputs = tuple(digest(path.read_bytes()) for path in (helper / 'go.mod', *sorted(helper.glob('*.go')))
+                           if not path.name.endswith('_test.go'))
+            files[f'mods/{mod}/bin/{binary}'] = build_helper(mod, binary, inputs)
     if (ROOT / 'keybindings.json').exists():
         files['keybindings.json'] = (ROOT / 'keybindings.json').read_bytes()
     # Your own settings (copied from config.example.json); the mods read them from Herdr's folder.
@@ -72,11 +115,11 @@ def publish(files):
             continue  # Source-only overrides are merged into keys.json below.
         target = HOME / name
         if target.exists():
-            actual = digest(target.read_bytes())
-            if actual != previous.get(name) and (name not in files or actual != digest(files[name])):
+            actual = published_digest(name, target.read_bytes())
+            if actual != previous.get(name) and (name not in files or actual != published_digest(name, files[name])):
                 raise RuntimeError(f'Conflicting file; preserve or move it first: {target}')
     changed_mods = {Path(name).parts[1] for name, data in files.items()
-                    if name.startswith('mods/') and digest(data) != previous.get(name)}
+                    if name.startswith('mods/') and published_digest(name, data) != previous.get(name)}
     for mod in sorted(changed_mods):
         subprocess.run(['herdr-app', 'check', str(ROOT / 'mods' / mod)],
                        check=True, timeout=30)
@@ -88,7 +131,30 @@ def publish(files):
         if name == 'keybindings.json':
             continue
         target = HOME / name
-        if not target.exists() or target.read_bytes() != data:
+        current = target.read_bytes() if target.exists() else None
+        if name in ESTRO_MANIFESTS and current is not None:
+            if published_digest(name, current) == published_digest(name, data):
+                continue
+            live = json.loads(current)
+            if 'settings' in live:
+                manifest = json.loads(data)
+                manifest['settings'] = live['settings']
+                data = (json.dumps(manifest, indent=2) + '\n').encode()
+        if name in EXECUTABLES:
+            if current != data:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(dir=target.parent, prefix='.build-', delete=False) as output:
+                    temporary = Path(output.name)
+                    try:
+                        output.write(data)
+                        output.close()
+                        temporary.chmod(0o755)
+                        temporary.replace(target)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+            elif not os.access(target, os.X_OK):
+                target.chmod(0o755)
+        elif current != data:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
     if 'keybindings.json' in files:
@@ -96,7 +162,7 @@ def publish(files):
         if not keys_target.exists() or keys_target.read_text() != keys_text:
             keys_target.write_text(keys_text)
     # Files no longer in the source stay recorded until prune() removes them.
-    STATE.write_text(json.dumps({**previous, **{n: digest(d) for n, d in files.items()}}, indent=2) + '\n')
+    STATE.write_text(json.dumps({**previous, **{n: published_digest(n, d) for n, d in files.items()}}, indent=2) + '\n')
     print('Published Cockpit.', flush=True)
 
 def remove_empty(folders):
@@ -114,7 +180,7 @@ def prune(files):
     for name in stale:
         (HOME / name).unlink(missing_ok=True)
     remove_empty((HOME / n).parent for n in stale)
-    STATE.write_text(json.dumps({n: digest(d) for n, d in files.items()}, indent=2) + '\n')
+    STATE.write_text(json.dumps({n: published_digest(n, d) for n, d in files.items()}, indent=2) + '\n')
 
 def migrate_from_studio():
     """One-time move from the old name, Herdr Studio. Copies (not moves) your data, so the old
@@ -146,7 +212,7 @@ def uninstall():
         target = HOME / name
         if not target.exists():
             continue
-        if digest(target.read_bytes()) != sha:
+        if published_digest(name, target.read_bytes()) != sha:
             kept.append(str(target))  # changed inside Herdr since: not ours to delete
             continue
         target.unlink()

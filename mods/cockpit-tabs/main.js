@@ -2,6 +2,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, agents, run, openOverlay, theme, window, layout, settings, keys, focused, terminals, exec, hc, readTextFile, appHome, home, nextCommand, shared, setShared, notify, checking } from "herdr";
 import { Feed } from "./feed.js";
+import { LEFT_DEFAULT, LEFT_RAIL_BELOW, responsiveSidebars } from "./responsive.js";
 import * as fs from "fs/promises";
 import { KEY as ANNOTATIONS, notesOf, newId, clip, dialogHeight, message, queue, unqueue, remove, queuedByTarget, ready, lastReply, reviewMessage } from "./annolib.js";
 
@@ -23,6 +24,7 @@ const MODS = { annotate: "cockpit-annotate", home: "cockpit-home", projects: "co
 // Panels turned off in Settings (shared "cockpit.prefs"): out of the bar, the menus and the keys.
 const offPanels = () => { const o = shared("cockpit.prefs")?.off; return Array.isArray(o) ? o : []; };
 const NAMES = { annotate: "Annotations", home: "Home", projects: "Projects", talk: "Agent talk", automations: "Automations", review: "Review", usage: "Monitoring", ports: "Ports", tasks: "Tasks", inbox: "Inbox", mrs: "Merge requests" };
+const RESPONSIVE_STATE = "sidebar.responsive";
 
 export default class Tabs extends View {
   // A new tab running Neovim, in the repository root of the focused pane (else its folder). The tab bar's
@@ -53,6 +55,8 @@ export default class Tabs extends View {
 
   init(_props, cx) {
     this.barWidth = null; // the tab bar's width, to drop the labels when it gets tight
+    try { this.sidebarState = JSON.parse(localStorage.getItem(RESPONSIVE_STATE)) ?? {}; }
+    catch { this.sidebarState = {}; }
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     if (!checking() && shared("cockpit.panel-order") == null) {
@@ -96,15 +100,23 @@ export default class Tabs extends View {
     // From the keyboard: open and take the keyboard, or close when it's already open.
     else if (c.startsWith("key-")) this.keyPanel(c.slice(4), cx);
     else if (c === "sidebar") this.toggleRail();
+    else if (c === "right-toggle") {
+      this.manualSidebar("rightHidden");
+      run("layout.toggle", { id: "panel" });
+    }
     else if (c === "settings") run("mod.open", { name: "cockpit-settings" });
     else if (c === "prefs-changed") this.settle();
     // `q` in a panel: close it (or just the lower half) and give the keyboard back to the pane.
     else if (c === "close-panel" || c === "close-lower") {
+      if (c === "close-panel") this.manualSidebar("rightHidden");
       run("layout.hide", { id: c === "close-panel" ? "panel" : "panel-lower" });
       const pane = focused()?.pane;
       if (pane) run("pane.focus", { pane });
     }
-    else if (c === "sidebar-hide") run("layout.toggle", { id: "sidebar" });
+    else if (c === "sidebar-hide") {
+      this.manualSidebar("left");
+      run("layout.toggle", { id: "sidebar" });
+    }
     else if (c === "center") this.toggleCenter();
     else if (c.startsWith("lower-")) this.toggleLower(c.slice(6), cx);
     else if (c === "lower") this.toggleLower(null);
@@ -375,21 +387,56 @@ export default class Tabs extends View {
     } catch {}
   }
 
-  // The sidebar between its rail and the width it had (as the sidebar's own toggle does). A hidden
-  // sidebar comes back first.
+  saveSidebarState(next) {
+    const encoded = JSON.stringify(next);
+    if (encoded !== JSON.stringify(this.sidebarState)) localStorage.setItem(RESPONSIVE_STATE, encoded);
+    this.sidebarState = next;
+  }
+
+  manualSidebar(side) {
+    if (!this.sidebarState[side]) return;
+    if (side === "left" && this.sidebarState.left.before.width >= LEFT_RAIL_BELOW) {
+      setShared("sidebar.width", this.sidebarState.left.before.width);
+    }
+    const next = { ...this.sidebarState };
+    delete next[side];
+    this.saveSidebarState(next);
+  }
+
+  fitSidebars() {
+    if (checking() || shared("layout") !== "cockpit") return;
+    // Measure the whole window. Folding the sidebar changes the tab bar's width,
+    // and must not be mistaken for another window resize.
+    const width = Math.round(globalThis.window.viewport_size().width / (settings().zoom || 1));
+    if (width <= 0 || width === this.sidebarWindowWidth) return;
+    const root = layout(), sidebar = find(root, "sidebar"), panel = find(root, "panel");
+    if (!sidebar || !panel) return;
+    this.sidebarWindowWidth = width;
+    const { state, actions } = responsiveSidebars(width, sidebar, panel, this.railWidth(), this.sidebarState);
+    this.saveSidebarState(state);
+    for (const [command, args] of actions) run(command, args);
+  }
+
+  railWidth() {
+    return window()?.platform === "macos" ? 76 : 44;
+  }
+
+  // The sidebar between its rail and the width it had. A hidden sidebar comes back first.
   toggleRail() {
     const sidebar = find(layout(), "sidebar");
+    this.manualSidebar("left");
     if (sidebar?.hidden) { run("layout.show", { id: "sidebar" }); return; }
-    const width = sidebar?.size?.px ?? 232;
-    const narrow = width < 160;
+    const width = sidebar?.size?.px ?? LEFT_DEFAULT;
+    const narrow = width < LEFT_RAIL_BELOW;
     if (!narrow) setShared("sidebar.width", width);
     setShared("sidebar.collapsed", !narrow);
-    run("layout.resize", { id: "sidebar", px: narrow ? (shared("sidebar.width") ?? 232) : window()?.platform === "macos" ? 76 : 44 });
+    run("layout.resize", { id: "sidebar", px: narrow ? (shared("sidebar.width") ?? LEFT_DEFAULT) : this.railWidth() });
   }
 
   // Opens a panel in the upper half (a toggle when it's already the one shown and `toggle` is set).
   showPanel(id, toggle = false) {
     if (offPanels().includes(id)) { notify({ title: `${NAMES[id] ?? id} is off`, body: "Turn it on in Settings (Ctrl+Space ,).", level: "info", timeout: 3000 }); return; }
+    this.manualSidebar("rightHidden");
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
     if (toggle && panel && !panel.hidden && body?.active === id) { run("layout.hide", { id: "panel" }); return; }
     run("layout.select", { stack: "panel-body", child: id });
@@ -420,11 +467,12 @@ export default class Tabs extends View {
     const open = panel && !panel.hidden && lower && !lower.hidden;
     if (!id) {
       if (open) run("layout.hide", { id: "panel-lower" });
-      else { run("layout.show", { id: "panel-lower" }); run("layout.show", { id: "panel" }); }
+      else { this.manualSidebar("rightHidden"); run("layout.show", { id: "panel-lower" }); run("layout.show", { id: "panel" }); }
       return;
     }
     if (!LOWER.has(id) || offPanels().includes(id)) return;
     if (open && lower.active === `lower-${id}`) { run("layout.hide", { id: "panel-lower" }); return; }
+    this.manualSidebar("rightHidden");
     run("layout.select", { stack: "panel-lower", child: `lower-${id}` });
     run("layout.show", { id: "panel-lower" });
     run("layout.show", { id: "panel" });
@@ -568,12 +616,15 @@ export default class Tabs extends View {
     const words = this.barWidth === null || this.barWidth >= 1100;
     return h_flex().id("tab-bar").size_full().min_w(0).px(10).pl(lightsPadding)
       .on_size_change((size, cx) => {
+        this.fitSidebars();
         if (this.barWidth !== size.width) {
           this.barWidth = size.width;
           cx.notify();
         }
       }).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
+      .when(Boolean(sidebar?.hidden), el => el.child(button("show-sidebar",
+        svg("mods/cockpit-workspace-chrome/panel-left.svg").size(14), () => run("cockpit-tabs.sidebar"), "Show sidebar (Cmd+B)")))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         // The wheel over the tabs steps through them: one step per 40px of scrolling, so a trackpad
         // flick moves one or two tabs, not ten.

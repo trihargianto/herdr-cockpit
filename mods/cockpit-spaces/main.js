@@ -1,4 +1,4 @@
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
+// Workspace spaces: stable emoji avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
@@ -30,13 +30,45 @@ function place(s, ps) {
 const rowHeight = ({ tree, detail }) => (detail ? 44 : tree ? 28 : 30);
 // A leading emoji in a name is the avatar; the text keeps the rest.
 const EMOJI = /^\p{Extended_Pictographic}(?:\ufe0f|\u200d\p{Extended_Pictographic}|[\u{1f3fb}-\u{1f3ff}])*\s*/u;
+const SPACE_EMOJIS = [
+  "🦊", "🍋", "🪁", "🐙", "🍄", "🚀", "🌵", "🐢", "🧭", "🐝",
+  "🍉", "🦉", "🎈", "🧩", "🐳", "🏔️", "🦋", "🍇", "⚓", "🌻",
+  "🦩", "🥝", "🪐", "🎨", "🦀", "🌙", "🐸", "☂️", "🪴", "🍓",
+];
+const EMOJI_KEY = "cockpit.space-emojis";
 const TERM_ROW = 26, TAB_ROW = 24;
 const tabName = (tab) => (tab.named ? tab.name : `Tab ${tab.index}`);
+function treeLine(color, midpoint, continues) {
+  const stroke = () => div().absolute().top(0).left(0).border_color(color);
+  return div().absolute().top(0).left(0).bottom(0).w(7)
+    .when(continues, (el) => el.child(stroke().bottom(0).border_l(1.5)))
+    .child(stroke().h(midpoint).w(7).border_l(1.5).border_b(1.5).rounded_bl(5));
+}
+
 const split = (name) => {
   const m = name.match(EMOJI);
   const rest = m ? name.slice(m[0].length).trim() : name;
   return { emoji: m ? m[0].trim() : null, text: rest || name };
 };
+
+function spaceEmojis(spaces, saved, settled) {
+  const ids = new Set(spaces.map((space) => space.id));
+  const icons = Object.fromEntries(Object.entries(saved).filter(([id]) => !settled || ids.has(id)));
+  const used = new Set(Object.values(icons));
+  for (const space of spaces) {
+    const custom = split(space.name).emoji;
+    if (custom) used.add(custom);
+  }
+  for (const space of spaces) {
+    if (Object.hasOwn(icons, space.id) || split(space.name).emoji) continue;
+    const available = SPACE_EMOJIS.filter((emoji) => !used.has(emoji));
+    const pool = available.length ? available : SPACE_EMOJIS;
+    const emoji = pool[Math.floor(Math.random() * pool.length)];
+    icons[space.id] = emoji;
+    used.add(emoji);
+  }
+  return icons;
+}
 const RAIL_CELL = 32;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
@@ -44,10 +76,6 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
-
-// What a stored color name looks like on an avatar (the same in every mod
-// that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
 // A space speaks up only when something in it needs you.
 export function glyph(status) {
@@ -367,7 +395,17 @@ export default class Spaces extends View {
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
     const rows = this.ordered();
-    const draw = (r) => { this.drawn.push(r.w); return collapsed ? this.compact(r, t) : this.row(r, t); };
+    const projects = new Map();
+    for (const { w, g } of rows) {
+      if (g && !g.linked && !projects.has(g.repo)) projects.set(g.repo, w);
+    }
+    const draw = (r) => {
+      this.drawn.push(r.w);
+      if (collapsed) return this.compact(r, t);
+      const project = projects.get(r.g?.repo) ?? r.w;
+      const emoji = split(r.w.name).emoji ?? split(project.name).emoji ?? this.emojis[project.id];
+      return this.row({ ...r, emoji }, t);
+    };
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
@@ -465,12 +503,15 @@ export default class Spaces extends View {
       g.items.push(k);
     }
     this.measure += kids.length * TERM_ROW + groups.length * TAB_ROW;
-    const guide = (el) => el.ml(r.tree ? 40 : 18).pl(5).min_w(0).border_l(1).border_color(t.border);
     return v_flex().id(`space-block-${w.id}`).flex_none().child(box)
-      .child(guide(v_flex().children(groups.map((g) => v_flex().id(`space-tab-${w.id}-${g.key}`).flex_none().min_w(0)
+      .child(v_flex().ml(r.tree ? 40 : 18).min_w(0).children(groups.map((g, index) => v_flex()
+        .id(`space-tab-${w.id}-${g.key}`).relative().pl(6).flex_none().min_w(0)
+        .child(treeLine(t.input, TAB_ROW / 2, index < groups.length - 1))
         .child(div().h(TAB_ROW).px(7).flex().items_center().text_size(11.5).text_color(t.dim).tooltip(tabName(g.tab))
           .child(div().truncate().child(tabName(g.tab))))
-        .child(v_flex().ml(8).pl(5).min_w(0).border_l(1).border_color(t.border).children(g.items.map((k) => this.terminalRow(w, k, t))))))));
+        .child(v_flex().ml(8).min_w(0).children(g.items.map((k, index) => div().relative().pl(6)
+          .child(treeLine(t.input, TERM_ROW / 2, index < g.items.length - 1))
+          .child(this.terminalRow(w, k, t))))))));
   }
 
   // Every live terminal of a space, in tab order: the ones with a pane, and the ones without
@@ -523,17 +564,14 @@ export default class Spaces extends View {
       .when(Boolean(task), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).tooltip(task).child(task)));
   }
 
-  rowBox({ w, i, g, tree }, t, { count, open, toggle }) {
+  rowBox({ w, i, g, tree, emoji }, t, { count, open, toggle }) {
     const tail = g ? this.detail(g, tree, w.name) : "";
     this.measure += rowHeight({ tree, detail: Boolean(tail) });
-    const { emoji, text } = split(w.name);
+    const { text } = split(w.name);
     const state = this.states.get(w.id);
     const mark = state ? this.attention(t, state.status, state.count) : null;
     const on = w.active;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -583,7 +621,7 @@ export default class Spaces extends View {
         h_flex()
           .gap(9)
           .items_center()
-          .when(Boolean(tree), el => el.pl(22).child(svg("mods/cockpit-workspace-chrome/branch.svg").size(13).text_color(t.dim)))
+          .when(Boolean(tree), el => el.pl(22))
           .when(count === 0, el => el.child(div().size(16).flex_none()))
           .when(count > 0, el => el.child(div().id(`space-toggle-${w.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4)
             .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -592,7 +630,10 @@ export default class Spaces extends View {
             // Pressing it must not start a drag or select the space underneath.
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); toggle(cx); })
             .child(svg(`mods/cockpit-workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11))))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(emoji ? 12 : 10.5).font_bold().text_color("#ffffff").child(emoji ?? ([...text][0]?.toUpperCase() ?? "?"))))
+          .child(h_flex().relative().size(18).flex_none().items_center().justify_center()
+            .text_size(12).child(emoji ?? "🌱")
+            .when(Boolean(tree), el => el.child(svg("mods/cockpit-workspace-chrome/branch.svg")
+              .absolute().right(-5).bottom(-1).size(8).text_color(t.muted))))
           .child(v_flex().flex_1().min_w(0).gap(1)
             .child(div().truncate().text_color(t.foreground).child(text))
             .when(Boolean(tail), el => el.child(div().text_size(11.5).text_color(t.dim).truncate().child(tail))))
@@ -630,7 +671,6 @@ export default class Spaces extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     // Per space: its most urgent agent state and how many agents are in it.
     const RANK = { blocked: 4, done: 3, working: 2 };
@@ -642,18 +682,12 @@ export default class Spaces extends View {
       if (!cur || r > cur.rank) this.states.set(a.space, { status: a.status, rank: r, count: 1 });
       else if (r === cur.rank) cur.count++;
     }
-    const ids = new Set(sp.map(p => p.id));
-    // While a machine is still loading or offline its spaces are missing: keep their colours until it's back.
+    // Keep emoji assignments for spaces on machines that are loading or offline.
     const settled = machines().every(m => m.layout === "ready");
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => !settled || ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
-    for (const p of sp) {
-      if (kept[p.id] || p.name === "~") continue;
-      const uses = c => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
-      changed = true;
-    }
-    if (changed) setShared("space.colors", kept);
+    const savedEmojis = shared(EMOJI_KEY) ?? {};
+    this.emojis = spaceEmojis(sp, savedEmojis, settled);
+    if (Object.keys(this.emojis).length !== Object.keys(savedEmojis).length
+      || Object.keys(this.emojis).some((id) => !Object.hasOwn(savedEmojis, id))) setShared(EMOJI_KEY, this.emojis);
     this.measure = 0;
     this.kbd = this.nav.focused();
     // Rows are drawn in screen order; the keyboard's index is checked against the previous draw's list,

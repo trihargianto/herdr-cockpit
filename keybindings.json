@@ -8,10 +8,17 @@
     "cmd-alt-r": "pane.rename",
     "ctrl-space": "mod.open:cockpit-leader",
     "cmd-b": "cockpit-tabs.sidebar",
+    "cmd-shift-e": "cockpit-tabs.right-toggle",
     "cmd-g": "cockpit-tabs.key-review",
     "cmd-shift-h": "cockpit-tabs.key-home",
     "cmd-i": "cockpit-tabs.key-inbox",
     "cmd-shift-j": "cockpit-tabs.go-blocked"
+  },
+  "layout:estro": {
+    "cmd-alt-e": "better-files.focus",
+    "cmd-shift-b": "better-sidebar.toggle-panel",
+    "cmd-alt-,": "mod.open:better-config",
+    "cmd-alt-p": "mod.open:better-search"
   },
   "terminal": {
     "cmd-a": "terminal.select_all"

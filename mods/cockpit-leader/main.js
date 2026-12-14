@@ -98,7 +98,7 @@ const TREE = [
   { key: "n", label: "New tab with Neovim", run: [["cockpit-tabs.neovim"]] },
   { key: "b", label: "Sidebar: rail or full", run: [["cockpit-tabs.sidebar"]] },
   { key: "B", label: "Hide or show the sidebar", run: [["cockpit-tabs.sidebar-hide"]] },
-  { key: "e", label: "Toggle right panel", run: [["layout.toggle", { id: "panel" }]] },
+  { key: "e", label: "Toggle right panel", run: tabs("right-toggle") },
   { key: "z", label: "Centered layout", run: tabs("center") },
   { key: "?", label: "All shortcuts", help: true },
 ];

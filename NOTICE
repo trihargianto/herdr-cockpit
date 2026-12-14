@@ -17,3 +17,36 @@ mod.clone and then modified for Herdr Cockpit:
 Each of these carries a "cloned_from" entry naming its original. The Herdr-derived
 parts of these files remain under the Apache License 2.0; changes made for
 Herdr Cockpit are also offered under the MIT License.
+
+Estro and its bundled mods and helpers are from munza/herdr-mods
+(https://github.com/munza/herdr-mods, commit 35425e69d48523e8d90cfb7611524b0af8827e24).
+They are licensed under the Apache License, Version 2.0.
+Better Changes' manifest was changed to dock only where a layout places it.
+
+  layouts/estro.json
+  mods/better-{changes,config,files,search,sidebar,tabs}/
+  mods/branch-{issue,pr}/
+  helpers/branch-{issue,pr}/
+
+Herdr Mods — Better Changes, Better Files, Better Sidebar, Better Tabs, Branch PR,
+and Branch Issue
+Copyright 2026 Tawsif Aqib
+
+Better Changes adapts behavior and code from Herdr Desktop's shipped Changes mod.
+Better Files adapts behavior and code from Herdr Desktop's shipped Files mod.
+Herdr Desktop is available at https://github.com/herdrdev/herdr-app and is
+licensed under the Apache License, Version 2.0.
+
+Better Sidebar adapts code from Herdr Desktop's shipped spaces and agents mods.
+Its bundled navigation and pull-request SVG icons are also adapted from
+Herdr Desktop.
+
+Better Tabs adapts Herdr Desktop's shipped tabs mod through the former Factory
+Tabs clone. Its bundled close, spinner, file, changes, and window-control SVG
+icons are adapted from Herdr Desktop as well. It adds configurable toolbar
+actions and an overflow menu.
+
+Branch PR extracts the pull-request integration originally developed in
+herdr-workflow by Tawsif Aqib, including its native UI, GitHub CLI Go bridge,
+agent actions, and tests. Its bundled UI SVG icons are adapted from Herdr
+Desktop's icon set.

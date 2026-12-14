@@ -28,11 +28,27 @@ python3 dev.py
 Herdr switches to the Cockpit layout. Leave `dev.py` running if you want to edit the mods; stop it
 with `Ctrl-C` and the layout stays. Check [Requirements](#requirements) first if anything fails.
 
+## Estro
+
+The publisher also installs [Estro](https://github.com/munza/herdr-mods/tree/main/estro)
+as a separate layout. It builds the PR and Issues helpers from source with Go 1.23 or newer.
+Open Estro from Herdr's layout picker or run:
+
+```sh
+herdr-app do layout.switch '{"name":"estro"}'
+```
+
+The right panel has Files, Changes, PRs, and Issues. Use `Cmd+Option+P` for search,
+`Cmd+Option+E` to focus Files, `Cmd+Shift+B` to toggle the panel, and
+`Cmd+Option+,` for Mod settings. The publisher preserves Estro's live mod settings
+when you save them through Better Config. Branch PR uses authenticated `gh`.
+Branch Issue uses Linear by default and also supports GitHub Issues through `gh`.
+
 ## What you get
 
 | Where | What it does |
 | --- | --- |
-| Sidebar, top | **Spaces**: coloured avatars, a status badge per space (needs you, working, done), the repo's branch when it is unusual, `Ctrl+1` to `Ctrl+9` hints. |
+| Sidebar, top | **Spaces**: emoji avatars, a status badge per space (needs you, working, done), the repo's branch when it is unusual, `Ctrl+1` to `Ctrl+9` hints. Cockpit picks and remembers an emoji automatically. A leading emoji in a space name overrides it. |
 | Sidebar, bottom | **Agents**: counts by status that double as filters, sections in order of urgency, each agent's title, time in state, address and branch. |
 | Tab bar | Tabs with `Cmd+1` to `Cmd+9` hints, **+**, **Neovim**, and Settings. |
 | Right activity rail | Click an icon to open its panel or click it again to close the sidebar. Drag icons to reorder them. Right-click a supported panel to toggle it in the lower half. Badges show counts for Inbox, MRs, Tasks, Annotations, and Ports. |
@@ -51,6 +67,8 @@ with `Ctrl-C` and the layout stays. Check [Requirements](#requirements) first if
 | Plannotator reviews | `Ctrl+Space o` (or right-click an agent › **Review last reply in Plannotator**) opens the agent's last reply in [Plannotator](https://plannotator.ai) in your browser; `Ctrl+Space d` opens the documents of the repo you're in. Comment, then **Approve** or send feedback: it goes to the agent as its next message (waiting if it's busy), or into Annotations when the review didn't start from an agent. For Claude Code the reply comes from its transcript; other agents, from the end of their screen. Needs `plannotator` on your PATH. |
 | Side pane: **Agent talk** | Which agents message which. |
 | Side pane: **Automations** | Your crontab's jobs: add, edit, turn on and off. |
+
+As the window narrows, the right panel retreats to its activity rail. The left sidebar then folds to a rail and hides at narrower widths. Widening the window restores the panels that resizing moved, including their previous widths and selected views. You can still open either sidebar while the window is narrow.
 
 ### Keyboard in panels and the sidebar
 
@@ -355,7 +373,6 @@ you want MRs and pipelines.
 
 ## Credits and licence
 
-[MIT](LICENSE), with one exception. The layout and five mods (spaces, tabs, pane header, chrome,
-status bar) began as copies of Herdr's shipped mods, which are under the
-[Apache License 2.0](LICENSES/Apache-2.0.txt). Their Herdr-derived parts stay under that licence.
-[NOTICE](NOTICE) lists which files they are.
+[MIT](LICENSE). The Herdr-derived files and the bundled Estro layout, mods, and Go helpers
+are covered by the [Apache License 2.0](LICENSES/Apache-2.0.txt). See [NOTICE](NOTICE)
+for their sources and attribution.
