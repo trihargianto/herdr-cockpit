@@ -3,16 +3,22 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, spaces, run, theme, setAgentOrder, layout, settings, nextCommand } from "herdr";
+import { agents, terminals, panes, spaces, run, theme, setAgentOrder, layout, settings, nextCommand, shared, hc, checking, window } from "herdr";
 import { Nav, footer } from "./nav.js";
+import { parseContext } from "./context.js";
 
 const ICONS = "mods/cockpit-workspace-chrome";
-// An agent card's height: py(6) around a 22px title row, a 3px gap and the 18px address row.
-const CARD_H = 6 + 22 + 3 + 18 + 6;
+const CONTEXT_H = 14;
+const CONTEXT_REFRESH_MS = 15000;
 const ORDER = ["blocked", "done", "working", "idle"];
 const LABELS = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-// Animated characters: one full two-frame cycle, in ms. Typing is brisk; the "!" blinks slower.
+const FELLOWSHIP = ["aragorn", "frodo", "gandalf", "gimli", "legolas", "sam", "sauron"];
+const POSE = { working: "-work", blocked: "-blocked", done: "-done", idle: "-idle" };
+const PORTRAIT_LOOP = {
+  working: { next: "-2", period: 800 },
+  idle: { next: "-idle-2", period: 1800 },
+};
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -57,6 +63,32 @@ function icon(p, size, color) {
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).size(size).flex_none();
 }
 
+function characterFor(address, hero) {
+  // Reuse Middle-earth's cast when present. New agents get a stable character from their address.
+  if (FELLOWSHIP.includes(hero)) return hero;
+  let index = 0;
+  for (const char of address) {
+    index = (index * 31 + char.codePointAt(0)) % FELLOWSHIP.length;
+  }
+  return FELLOWSHIP[index];
+}
+
+const characterName = (hero) => hero[0].toUpperCase() + hero.slice(1);
+
+function portrait(a, size, hero) {
+  const base = `mods/cockpit-dashboard/fellowship/${hero}`;
+  const still = image(`${base}${POSE[a.status] ?? ""}.svg`).size(size).flex_none();
+  const motion = PORTRAIT_LOOP[a.status];
+  if (!motion) return still;
+
+  // Match Fellowship's frame swap by crossing the visible opacity range in about one frame.
+  const { next, period } = motion;
+  return div().relative().size(size).flex_none()
+    .child(still.loop("opacity", { from: 7, to: -6, period, easing: "linear" }))
+    .child(image(`${base}${next}.svg`).absolute().top(0).left(0).size(size)
+      .loop("opacity", { from: -6, to: 7, period, easing: "linear" }));
+}
+
 // A sub-agent without a pane reports a raw word: error counts as blocked, and it is
 // never done (its parent's done is the news).
 const kidStatus = (k, listed) => {
@@ -94,9 +126,36 @@ export default class Dashboard extends View {
     // so the highlight and the key footer don't linger.
     // The address just copied, shown as "Copied" for a moment.
     this.copied = null;
-    // Durations read in minutes: redraw for them twice a minute, nothing else polls.
-    // (The rail shows no times, so it skips these.)
+    // Durations read in minutes. The rail shows no times.
     cx.timer.every(30000, (cx) => { if (!narrow()) cx.notify(); });
+    this.context = new Map();
+    this.readingContext = false;
+    if (!checking()) {
+      cx.timer.every(CONTEXT_REFRESH_MS, (cx) => this.refreshContext(cx));
+      this.refreshContext(cx);
+    }
+  }
+
+  refreshContext(cx) {
+    if (this.readingContext || window()?.visible === false) return;
+    this.readingContext = true;
+    cx.spawn(async (cx) => {
+      try {
+        const list = agents();
+        const reads = await Promise.allSettled(list.map((a) => hc(["read", a.address])));
+        const next = new Map();
+        reads.forEach((result, i) => {
+          if (result.status !== "fulfilled" || result.value.code !== 0) return;
+          const used = parseContext(result.value.stdout);
+          if (used !== null) next.set(list[i].address, used);
+        });
+        if (next.size === this.context.size && [...next].every(([address, used]) => this.context.get(address) === used)) return;
+        this.context = next;
+        cx.notify();
+      } finally {
+        this.readingContext = false;
+      }
+    });
   }
 
   track(list, tabs, now) {
@@ -131,15 +190,9 @@ export default class Dashboard extends View {
     return tab?.named ? tab.name : prog || "Agent";
   }
 
-  where(a, tab, all) {
-    // An automatic tab number says nothing: name the tab only when someone named it.
-    const tabName = tab?.named ? tab.name : null;
-    return all ? [a.space_name, tabName].filter(Boolean).join(" / ") : tabName;
-  }
-
   // Status at a glance: spinner working, ! needs you, dot done, ring idle.
   mark(t, status, size = 12) {
-    if (status === "working") return div().size(size).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(t.working));
+    if (status === "working") return svg(`${ICONS}/spinner.svg`).size(size).flex_none().text_color(t.working).spin(900);
     if (status === "blocked") return div().size(size + 2).flex_none().rounded(4).bg(t.blocked + "26").text_size(10).font_bold()
       .text_color(t.blocked).flex().items_center().justify_center().child("!");
     const box = h_flex().size(size).flex_none().items_center().justify_center();
@@ -147,29 +200,31 @@ export default class Dashboard extends View {
     return box.child(div().size(7).rounded(4).border(1.5).border_color(t.idle ?? t.dim));
   }
 
-  // The agent's own icon in a tile, with its status as a dot on the corner: amber working, red
-  // needs you, green done, none when idle. A working agent's icon bobs, and its card's edge lights;
-  // an idle one sleeps (zZZ).
-  avatar(t, a, quiet) {
-    const dot = { working: t.working, blocked: t.blocked, done: t.done }[a.status];
-    return div().relative().size(28).flex_none().flex().items_center().justify_center().rounded(7)
-      .bg(t.surface).border(1).border_color(t.border)
-      // Working: the glyph bobs gently in its tile (native loop on `top`, no render runs for it).
-      .child(div().relative().when(quiet, (el) => el.opacity(0.55))
-        .child(icon(a.program, 17, quiet ? t.muted : t.foreground)))
-      .when(Boolean(dot), (el) => el.child(div().absolute().bottom(-3).right(-3).size(11).rounded(6)
-        .border(2).border_color(t.chrome).bg(dot)))
-      // Idle: a still "zz". Native `frames`/`loop` animations repaint the whole window every frame.
-      .when(a.status === "idle", (el) => el.child(div().absolute().top(-11).left(15).text_size(8.5).font_bold()
-        .text_color(t.dim).child("zz")));
+  // Keep the status mark readable against the illustration.
+  avatar(t, a, quiet, hero) {
+    const dot = { blocked: t.blocked, done: t.done }[a.status];
+    return div().relative().size(34).flex_none()
+      .when(Boolean(a.program?.name), (el) => el.tooltip(a.program.name))
+      .child(portrait(a, 34, hero).when(quiet, (el) => el.opacity(0.7)))
+      .when(a.status === "working", (el) => el.child(h_flex().absolute().bottom(-1).right(-1).size(16).rounded(8)
+        .items_center().justify_center().bg(t.chrome).child(this.mark(t, "working"))))
+      .when(Boolean(dot), (el) => el.child(div().absolute().bottom(0).right(0).size(11).rounded(6)
+        .border(2).border_color(t.chrome).bg(dot)));
   }
 
-  // A working agent's card: a static accent rim. A spinning svg repaints the whole window every
-  // frame, so nothing here animates.
+  contextBar(t, used) {
+    const color = used >= 80 ? t.blocked : used >= 50 ? t.done : t.accent;
+    return h_flex().h(CONTEXT_H).min_w(0).gap(6).items_center()
+      .tooltip(`Context window ${used}% used`)
+      .child(div().flex_1().min_w(0).h(3).rounded(2).bg(t.border)
+        .child(div().h_full().w(`${used}%`).rounded(2).bg(color)))
+      .child(div().flex_none().text_size(10.5).text_color(t.muted).child(`ctx ${used}%`));
+  }
+
+  // The accent rim stays steady while the status mark spins.
   beam(t, a, card) {
-    const H = CARD_H + 4, R = 8, E = 2;
-    return div().id(`agent-glow-${a.address}`).relative().w_full().flex_none().h(H).my(2).rounded(R).bg(t.working + "66")
-      .child(div().absolute().top(E).left(E).right(E).bottom(E).rounded(R - E).bg(t.chrome).child(card));
+    return v_flex().id(`agent-glow-${a.address}`).w_full().flex_none().my(2).p(2).rounded(8).bg(t.working + "66")
+      .child(div().rounded(6).bg(t.chrome).child(card));
   }
 
   iconButton(t, id, path, label, action) {
@@ -236,12 +291,13 @@ export default class Dashboard extends View {
     save("folded", [...this.folded]);
   }
 
-  // The character on the left shows the status, so rows under Pinned (mixed statuses) need no extra mark.
-  row(t, a, ctx, mixed) {
+  row(t, a, ctx) {
     const tab = ctx.tabs.get(a.tab);
     const pane = ctx.panes.get(a.pane);
     const name = this.title(a, tab);
-    const where = this.where(a, tab, ctx.all);
+    const hero = characterFor(a.address, ctx.cast[a.address]);
+    const character = characterName(hero);
+    const spaceName = ctx.all ? a.space_name : null;
     // The Spaces list already shows each space's branch: only say it when it differs.
     const branch = pane?.branch && pane.branch !== ctx.spaceBranch.get(a.space) ? pane.branch : null;
     const at = this.since(a);
@@ -251,6 +307,8 @@ export default class Dashboard extends View {
     const quiet = a.status === "idle" && !a.focused;
     const kids = ctx.kids(a.address);
     const state = `${LABELS[a.status] ?? a.status}${at ? ` for ${ago(ctx.now - at)}` : ""}`;
+    const used = this.context.get(a.address);
+    const contextLabel = used === undefined ? null : `Context ${used}% used`;
 
     const actions = h_flex().gap(2).flex_none()
       .child(this.iconButton(t, `peek-${a.address}`, "mods/cockpit-dashboard/eye.svg", "Peek without leaving your work",
@@ -263,7 +321,7 @@ export default class Dashboard extends View {
 
     const card = h_flex().id(`agent-${a.address}`).w_full().flex_none().pl(6).pr(8).py(6).gap(8).items_center().rounded(7)
       .cursor_pointer()
-      .accessibility_label(`${[`${name} (${a.address})`, state, where].filter(Boolean).join(", ")}. Focus terminal`)
+      .accessibility_label(`${[`${name} (${a.address})`, character, state, spaceName, contextLabel].filter(Boolean).join(", ")}. Focus terminal`)
       .when(a.focused, (el) => el.bg(t.selected))
       .when(keyed, (el) => el.border_1().border_color(t.accent))
       .hover((s) => s.bg(a.focused ? t.selected : t.hover))
@@ -274,19 +332,22 @@ export default class Dashboard extends View {
         cx.notify();
       })
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(this.avatar(t, a, quiet))
+      .child(this.avatar(t, a, quiet, hero))
       .child(v_flex().flex_1().min_w(0).gap(3)
-      .child(h_flex().h(22).gap(8).items_center()
-        .child(div().id(`title-${a.address}`).flex_1().min_w(0).truncate().tooltip(name)
-          .text_color(quiet ? t.muted : t.foreground).when(a.status === "blocked", (el) => el.font_medium()).child(name))
-        .when(hovered, (el) => el.child(actions))
-        .when(!hovered && Boolean(at), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).tooltip(state).child(ago(ctx.now - at)))))
-      .child(h_flex().gap(5).items_center().text_size(11.5).text_color(t.dim)
-        .child(this.address(t, a.address))
-        .when(Boolean(where), (el) => el.child(div().id(`where-${a.address}`).min_w(0).truncate().tooltip(where).child(where)))
-        .when(Boolean(branch), (el) => el
-          .child(svg(`${ICONS}/git-branch.svg`).size(11).flex_none().ml(3))
-          .child(div().id(`branch-${a.address}`).flex_1().min_w(0).truncate().tooltip(branch).child(branch)))));
+        .child(h_flex().min_h(22).gap(6).items_center()
+          .child(div().id(`title-${a.address}`).flex_1().min_w(0).whitespace_normal().tooltip(name)
+            .text_color(quiet ? t.muted : t.foreground).when(a.status === "blocked", (el) => el.font_medium()).child(name))
+          .child(h_flex().w(46).flex_none().justify_end()
+            .when(hovered, (el) => el.child(actions))
+            .when(!hovered && Boolean(at), (el) => el.child(div().text_size(11).text_color(t.dim).tooltip(state).child(ago(ctx.now - at))))))
+        .child(h_flex().gap(5).items_center().text_size(11.5).text_color(t.dim)
+          .child(div().flex_none().font_medium().text_color(t.muted).child(character))
+          .child(this.address(t, a.address))
+          .when(Boolean(spaceName), (el) => el.child(div().id(`where-${a.address}`).min_w(0).truncate().tooltip(spaceName).child(spaceName)))
+          .when(Boolean(branch), (el) => el
+            .child(svg(`${ICONS}/git-branch.svg`).size(11).flex_none().ml(3))
+            .child(div().id(`branch-${a.address}`).flex_1().min_w(0).truncate().tooltip(branch).child(branch))))
+        .when(used !== undefined, (el) => el.child(this.contextBar(t, used))));
 
     const shown = a.status === "working" ? this.beam(t, a, card) : card;
     if (!kids.length) return [shown];
@@ -377,7 +438,7 @@ export default class Dashboard extends View {
   // The rail: the same agents as the full list (sub-agents under their parent stay out), most urgent
   // first and, within a state, in the list's time order. The » on top unfolds the sidebar: on macOS
   // the window buttons take the top row's toggle away.
-  rail(t, list) {
+  rail(t, list, cast) {
     const listed = new Set(list.map((a) => a.address));
     const nested = new Set(terminals().filter((k) => k.parent && k.state === "live" && listed.has(k.parent)).map((k) => k.address));
     const top = list.filter((a) => a.pinned || !nested.has(a.address));
@@ -396,26 +457,34 @@ export default class Dashboard extends View {
         .on_click(() => run("cockpit-tabs.sidebar"))
         .child(svg("mods/cockpit-workspace-chrome/chevron-right.svg").size(13)))
       .when(!sorted.length, (el) => el.child(div().id("rail-empty").w(32).h(24).flex().items_center().justify_center().text_color(t.dim).tooltip("No agents running").child("–")))
-      .children(sorted.map((a) => v_flex().id(`rail-${a.address}`).w(32).py(5).gap(4).flex_none().items_center().rounded(7)
-        .cursor_pointer().tooltip(`${a.address} · ${clean(a.title) || a.program?.name || "Agent"} · ${LABELS[a.status] ?? a.status}`)
-        .accessibility_label(`${clean(a.title) || a.program?.name || "Agent"}, ${LABELS[a.status] ?? a.status}. Go to it`)
-        .when(a.focused, (el) => el.bg(t.selected))
-        .when(keyed === a.address, (el) => el.border_1().border_color(t.accent))
-        .when(a.status === "idle" && !a.focused, (el) => el.opacity(0.55))
-        .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected))
-        .on_click(() => run("pane.focus", { pane: a.pane }))
-        .child(icon(a.program, 16, t.foreground))
-        .child(this.mark(t, a.status, 10))));
+      .children(sorted.map((a) => {
+        const used = this.context.get(a.address);
+        const title = clean(a.title) || a.program?.name || "Agent";
+        const hero = characterFor(a.address, cast[a.address]);
+        const status = LABELS[a.status] ?? a.status;
+        const details = [characterName(hero), title, status, used === undefined ? null : `Context ${used}% used`].filter(Boolean);
+        return v_flex().id(`rail-${a.address}`).w(32).py(5).gap(4).flex_none().items_center().rounded(7)
+          .cursor_pointer().tooltip([a.address, ...details].join(" · "))
+          .accessibility_label(`${details.join(", ")}. Go to it`)
+          .when(a.focused, (el) => el.bg(t.selected))
+          .when(keyed === a.address, (el) => el.border_1().border_color(t.accent))
+          .when(a.status === "idle" && !a.focused, (el) => el.opacity(0.55))
+          .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected))
+          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .child(portrait(a, 24, hero))
+          .child(this.mark(t, a.status, 10));
+      }));
   }
 
   render() {
     const t = theme();
     const now = Date.now();
     const everyone = agents();
+    const cast = shared("fellowship.cast") ?? {};
     const allSpaces = spaces();
     const tabs = new Map(allSpaces.flatMap((s) => s.tabs).map((tab) => [tab.id, tab]));
     this.track(everyone, tabs, now);
-    if (narrow()) return this.rail(t, everyone);
+    if (narrow()) return this.rail(t, everyone, cast);
 
     const space = allSpaces.find((s) => s.active);
     const all = this.scope === "all";
@@ -437,7 +506,7 @@ export default class Dashboard extends View {
     const elsewhere = all ? 0 : top.filter((a) => a.space !== space?.id && a.status === "blocked").length;
 
     const ctx = {
-      now, all, tabs, listed,
+      now, all, tabs, listed, cast,
       spaceBranch: new Map(allSpaces.map((sp) => [sp.id, sp.branch])),
       panes: new Map(panes().filter((p) => p.terminal).map((p) => [p.pane, p])),
       kids: (address) => kidsOf.get(address) ?? [],
@@ -473,7 +542,7 @@ export default class Dashboard extends View {
       if (this.folded.has(g.id)) continue;
       for (const a of g.members) {
         this.at[a.address] = rows.length;
-        rows.push(...[].concat(this.row(t, a, ctx, g.id === "pinned")));
+        rows.push(...this.row(t, a, ctx));
       }
     }
 

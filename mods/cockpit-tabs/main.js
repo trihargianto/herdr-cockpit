@@ -551,7 +551,7 @@ export default class Tabs extends View {
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
-        .child(div().max_w(170).truncate().child(name))
+        .child(div().max_w(c.active ? 300 : 170).truncate().child(name))
         .when(c.zoomed, el => el.child(div().flex_none().h(16).px(4).flex().items_center().rounded(4).bg(t.accent + "26").text_size(10).font_medium().text_color(t.accent).child("Zoomed")))
         .when(Boolean(key), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(key)))
         .when(c.status === "working", el => el.child(div().size(12).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(t.working))))
